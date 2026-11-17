@@ -29,7 +29,7 @@ LANDMARK = "landmark"           # the Spec class of a landmark (its name in Spec
 
 # OSM element ("w" a way, "r" a relation: a footprint with a courtyard) and id -> name
 WAYS = {("w", 5013364): "eiffel", ("w", 226413508): "arc", ("w", 123557148): "bigben", ("r", 1834818): "colosseum",
-        ("w", 32965412): "liberty"}
+        ("w", 32965412): "liberty", ("r", 1319250): "pkin"}
 
 
 def of(src_record):
@@ -709,11 +709,236 @@ def liberty_collision(m, spec, gmin, mat):
     _lbox(m, P, -5.2, 5.2, -4.4, 4.4, gmin + SOL_BASE_Z, gmin + SOL_BASE_Z + 34.0, mat)
 
 
+# ------------------------------------------------------------------------------------------- the Palace of Culture
+
+# The Palace of Culture and Science (Palac Kultury i Nauki, Warsaw, 1952-1955, Lev Rudnev; OSM relation 1319250, a
+# multipolygon of the whole complex with two courtyards): an 18 m podium over the whole outline, low wings on it
+# (22.5 m, the side blocks by the tower 30 m), the Congress Hall's rounded back to the west; the tower's stages at 18-67
+# m (a 43 m square shaft with four corner pavilions), 67-139 m (the shaft, its corner piers to the 30th floor's
+# observation terrace at 114 m, narrower over it), 139-168 m (17 m square: the four clock dials, 6.3 m, since 2000),
+# the crown 168-~204 m and the gilded spire 200.5-237 m. Levels and plans from the map's building parts (OSM, measured
+# 2026-11-17 in the footprint's own box: its tower stands 17.8 m east of the box's centre on the complex's axis, which
+# runs east-west, the Congress Hall at the west end); the terrace's setback, the pilasters, attics, pinnacles and the
+# buttresses round the clock stage from the building's published proportions. Its sandstone-coloured ceramic facade
+# (building:colour #C6AE7F), floodlit at night.
+#
+# (2026-11-17: the whole complex is drawn here, not only the tower: a landmark replaces its building and all its parts
+# (tile_buildings leaves them out), and the map's building is the complex's one multipolygon, so drawing only the
+# tower would leave the podium and the wings out. The podium is the footprint itself raised to 18 m (any outline the
+# map has), the wings and the tower at their measured places on the axis; the courtyards are under the podium's roof:
+# Spec carries the outer ring only.)
+PKIN_PODIUM_Z = 18.0
+PKIN_AXIS_OFF = -17.8           # the tower's axis from the footprint box's centre, along the complex's axis (+: west)
+PKIN_HALL_DIR = (-0.94, -0.34)  # (east, north): the complex's axis, from the tower to the Congress Hall (bearing ~250)
+PKIN_BASE_H, PKIN_BASE_Z = 21.6, 67.0        # the lower shaft's half side and top ...
+PKIN_PAVILION = (17.0, 35.0, 14.0, 32.0)    # ... its four corner pavilions (|x| from, to, |y| from, to), as high
+PKIN_SHAFT_H, PKIN_PIER_IN = 20.2, 10.5      # the shaft over it: its core's half side, the corner piers from 10.5 m out
+PKIN_TERRACE_Z = 114.0          # the observation terrace (30th floor): the piers end, the shaft narrows
+PKIN_UPPER_H, PKIN_UPPER_Z = 17.0, 139.0
+PKIN_CLOCK_H, PKIN_CLOCK_Z = 8.6, 168.0      # the clock stage (139-168 m)
+PKIN_DIAL_R, PKIN_DIAL_Z = 3.15, 154.0
+PKIN_CROWN_H, PKIN_CROWN_Z = 6.2, 188.0      # the crown: a square stage, then its tapering helm ...
+PKIN_HELM_Z, PKIN_HELM_TOP_H = 204.0, 2.0
+PKIN_SPIRE_Z0, PKIN_SPIRE_Z = 200.5, 237.0  # ... the spire through it
+# the wings on the podium (x across the axis, mirrored; y along it, + to the west): x0, x1, y0, y1, top
+PKIN_WINGS = ((20.0, 68.0, -17.0, 17.8, 30.0), (69.0, 120.0, 53.0, 80.0, 22.5), (69.0, 120.0, -81.0, -55.0, 22.5))
+PKIN_FRONT = (-12.0, 12.0, -46.5, -28.0, 22.5)       # the entrance block on the east front (not mirrored)
+PKIN_HALL = (33.0, 55.0, 80.0, 24.0, 89.0, 22.5)    # the Congress Hall: half width, y0, y1, its apse's radius, y, top
+PKIN_COLOUR = (198, 174, 127, 255)                  # #C6AE7F
+PKIN_GOLD = (242, 194, 0, 255)                      # #F2C200 (the spire)
+PKIN_DIAL = (236, 232, 220, 255)
+PKIN_PILASTER_M = 3.6           # m between the pilasters (the facade's vertical rhythm)
+
+
+def _pkin_frame(spec):
+    """(the tower's axis, u across, v along the complex's axis to the west): the footprint box's axes, the one nearest
+    PKIN_HALL_DIR as v (the box's own axes and signs follow its ring's edges), the tower PKIN_AXIS_OFF along it."""
+    c, u = _oriented(spec)[:2]
+    cand = (u, -u, np.array([-u[1], u[0]]), np.array([u[1], -u[0]]))
+    v = max(cand, key=lambda a: float(a[0] * PKIN_HALL_DIR[0] + a[1] * PKIN_HALL_DIR[1]))
+    return c + v * PKIN_AXIS_OFF, np.array([v[1], -v[0]]), v
+
+
+def _prism(m, pts, z0, z1, mat):
+    """Walls of the counter-clockwise ring pts (tile x, y) from z0 to z1 and its flat top (any simple outline)."""
+    uv = (0.0, 0.0)
+    n = len(pts)
+    for k in range(n):
+        a, b = pts[k], pts[(k + 1) % n]
+        m.quad((a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1), uv, uv, uv, uv, mat)
+    m.poly([(x, y, z1) for x, y in pts], [uv] * n, mat)
+
+
+def _pinnacle(m, P, x, y, z, w, h, mat):
+    """A pinnacle at (x, y) on z: a square shaft w wide, its pyramid cap to z + h (12 triangles)."""
+    zs = z + h * 0.55
+    _lbox(m, P, x - w / 2, x + w / 2, y - w / 2, y + w / 2, z, zs, mat)
+    b = w * 0.6
+    base = [P(x - b, y - b), P(x + b, y - b), P(x + b, y + b), P(x - b, y + b)]
+    apex = (*P(x, y), z + h)
+    uv = (0.0, 0.0)
+    for k in range(4):
+        a, b = base[k], base[(k + 1) % 4]
+        m.tri((*a, zs), (*b, zs), apex, uv, uv, uv, mat)
+
+
+def _corners(x0, x1, y0, y1):
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def _pkin_stage(m, P, box, z0, z1, mat, lite, pin=0.0, pilasters=True):
+    """A stage of the tower or a wing: its block, and near by its pilasters (one every PKIN_PILASTER_M up each face),
+    a cornice, an attic parapet over the roof and a pinnacle pin m high on each of its corners (none with pin 0)."""
+    x0, x1, y0, y1 = box
+    _lbox(m, P, x0, x1, y0, y1, z0, z1, mat)
+    if lite:
+        return
+    if pilasters:
+        e, w = 0.45, 0.9
+        for a0, a1, b, sgn, ax in ((x0, x1, y0, -1, 0), (x0, x1, y1, 1, 0), (y0, y1, x0, -1, 1), (y0, y1, x1, 1, 1)):
+            k = int((a1 - a0) / PKIN_PILASTER_M)
+            for t in (a0 + np.arange(1, k) * (a1 - a0) / k if k > 1 else ()):
+                lo, hi = sorted((b, b + sgn * e))
+                if ax == 0:
+                    _lbox(m, P, t - w / 2, t + w / 2, lo, hi, z0, z1 - 1.0, mat)
+                else:
+                    _lbox(m, P, lo, hi, t - w / 2, t + w / 2, z0, z1 - 1.0, mat)
+    o = 0.6                                                            # the cornice
+    _lbox(m, P, x0 - o, x1 + o, y0 - o, y1 + o, z1 - 0.8, z1, mat)
+    t, h = 0.5, 1.8                                                    # the attic's parapet round the roof
+    _lbox(m, P, x0, x1, y0, y0 + t, z1, z1 + h, mat)
+    _lbox(m, P, x0, x1, y1 - t, y1, z1, z1 + h, mat)
+    _lbox(m, P, x0, x0 + t, y0 + t, y1 - t, z1, z1 + h, mat)
+    _lbox(m, P, x1 - t, x1, y0 + t, y1 - t, z1, z1 + h, mat)
+    if pin > 0:
+        for x, y in _corners(x0 + 0.6, x1 - 0.6, y0 + 0.6, y1 - 0.6):
+            _pinnacle(m, P, x, y, z1 + h, max(0.9, pin * 0.18), pin, mat)
+
+
+def _mirror(box):
+    """A box (x0, x1, y0, y1) and its mirror image across the axis."""
+    x0, x1, y0, y1 = box
+    return ((x0, x1, y0, y1), (-x1, -x0, y0, y1))
+
+
+def _hall_ring(n):
+    """The Congress Hall's plan on the axes: a block, then a narrower apse (a half circle of n steps) to the west."""
+    hw, y0, y1, r, yc, _top = PKIN_HALL
+    pts = [(-hw, y0), (hw, y0), (hw, y1), (r, y1)]
+    pts += [(r * dmath.cos(math.pi * k / n), yc + r * dmath.sin(math.pi * k / n)) for k in range(n + 1)]
+    return pts + [(-r, y1), (-hw, y1)]
+
+
+def pkin(m, spec, gmin, mat, lite=False, tokens=None):
+    """The Palace of Culture and Science (its ceramic facade floodlit in mat, the spire gilded; its four clock dials in
+    tokens' "dial": lit from behind at night)."""
+    T, u, v = _pkin_frame(spec)
+    P = _local(T, u, v)
+    dial_mat = (tokens or {}).get("dial")
+    stone, gold = mat, (mat[0], PKIN_GOLD)
+    dial = (dial_mat[0], PKIN_DIAL) if dial_mat is not None else (mat[0], PKIN_DIAL)
+    z = lambda h: gmin + h                                                     # noqa: E731
+    # the podium: the map's whole outline raised to 18 m
+    ring = np.asarray(spec.ring, np.float64)[:, :2]
+    ring = ring if buildings_area(ring) > 0 else ring[::-1]
+    _prism(m, [tuple(p) for p in ring], z(-1.0), z(PKIN_PODIUM_Z), stone)
+    # the wings on it
+    for w in PKIN_WINGS:
+        for box in _mirror(w[:4]):
+            _pkin_stage(m, P, box, z(PKIN_PODIUM_Z), z(w[4]), stone, lite, 3.5 if w[4] > 25.0 else 2.5,
+                        pilasters=False)
+    _pkin_stage(m, P, PKIN_FRONT[:4], z(PKIN_PODIUM_Z), z(PKIN_FRONT[4]), stone, lite, 2.5, pilasters=False)
+    _prism(m, [P(x, y) for x, y in _hall_ring(4 if lite else 10)], z(PKIN_PODIUM_Z), z(PKIN_HALL[5]), stone)
+    # the tower: the lower shaft and its four corner pavilions (the corner turrets, pinnacled), to 67 m
+    b = PKIN_BASE_H
+    _pkin_stage(m, P, (-b, b, -b, b), z(PKIN_PODIUM_Z), z(PKIN_BASE_Z), stone, lite)
+    p0, p1, q0, q1 = PKIN_PAVILION
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            xs, ys = sorted((sx * p0, sx * p1)), sorted((sy * q0, sy * q1))
+            _pkin_stage(m, P, (*xs, *ys), z(PKIN_PODIUM_Z), z(PKIN_BASE_Z), stone, lite, 5.0)
+    # the shaft: its core and four corner piers to the terrace, pinnacled there; narrower over it to 139 m
+    s, pi_ = PKIN_SHAFT_H, PKIN_PIER_IN
+    _lbox(m, P, -s, s, -s, s, z(PKIN_BASE_Z), z(PKIN_TERRACE_Z), stone)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            xs, ys = sorted((sx * pi_, sx * b)), sorted((sy * pi_, sy * b))
+            _pkin_stage(m, P, (*xs, *ys), z(PKIN_BASE_Z), z(PKIN_TERRACE_Z), stone, lite, 4.5)
+    if not lite:                                                               # the core's faces between the piers
+        for t in np.linspace(-pi_ + 1.5, pi_ - 1.5, 6):
+            for x0, x1, y0, y1 in ((t - 0.45, t + 0.45, -s - 0.45, -s), (t - 0.45, t + 0.45, s, s + 0.45),
+                                   (-s - 0.45, -s, t - 0.45, t + 0.45), (s, s + 0.45, t - 0.45, t + 0.45)):
+                _lbox(m, P, x0, x1, y0, y1, z(PKIN_BASE_Z), z(PKIN_TERRACE_Z - 1.0), stone)
+    h = PKIN_UPPER_H
+    _pkin_stage(m, P, (-h, h, -h, h), z(PKIN_TERRACE_Z), z(PKIN_UPPER_Z), stone, lite, 7.0)
+    # the clock stage, buttressed from its corners down to the stage under it, its four dials
+    c_ = PKIN_CLOCK_H
+    _pkin_stage(m, P, (-c_, c_, -c_, c_), z(PKIN_UPPER_Z), z(PKIN_CLOCK_Z), stone, lite, 4.0)
+    if not lite:
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                beam(m, (*P(sx * (c_ - 0.4), sy * (c_ - 0.4)), z(PKIN_UPPER_Z + 18.0)),
+                     (*P(sx * (h - 1.5), sy * (h - 1.5)), z(PKIN_UPPER_Z + 1.0)), 1.4, stone)
+    n = 12 if lite else 28
+    uv = (0.0, 0.0)
+    d = c_ + (0.05 if lite else 0.5)                                           # (proud of the pilasters)
+    for ax, sgn in ((0, 1), (0, -1), (1, 1), (1, -1)):
+        ring_ = []
+        for k in range(n):
+            t = 2 * math.pi * k / n
+            s_, zz = PKIN_DIAL_R * dmath.cos(t), PKIN_DIAL_R * dmath.sin(t)
+            x, y = (sgn * d, -sgn * s_) if ax == 0 else (sgn * s_, sgn * d)
+            ring_.append((*P(x, y), z(PKIN_DIAL_Z) + zz))
+        cen = (*P(*((sgn * d, 0.0) if ax == 0 else (0.0, sgn * d))), z(PKIN_DIAL_Z))
+        for k in range(n):
+            a, b2 = ring_[k], ring_[(k + 1) % n]
+            m.tri(cen, a, b2, uv, uv, uv, dial)
+            m.tri(cen, b2, a, uv, uv, uv, dial)                                # (seen from either side)
+    # the crown: a square stage, then the helm tapering into the spire
+    r = PKIN_CROWN_H
+    _pkin_stage(m, P, (-r, r, -r, r), z(PKIN_CLOCK_Z), z(PKIN_CROWN_Z), stone, lite, 3.5)
+    lo = [P(*q) for q in _corners(-r, r, -r, r)]
+    t_ = PKIN_HELM_TOP_H
+    hi = [P(*q) for q in _corners(-t_, t_, -t_, t_)]
+    for k in range(4):
+        m.quad((*lo[k], z(PKIN_CROWN_Z)), (*lo[(k + 1) % 4], z(PKIN_CROWN_Z)), (*hi[(k + 1) % 4], z(PKIN_HELM_Z)),
+               (*hi[k], z(PKIN_HELM_Z)), uv, uv, uv, uv, stone)
+    m.poly([(*q, z(PKIN_HELM_Z)) for q in hi], [uv] * 4, stone)
+    # the gilded spire, a ball part-way up
+    _loft(m, P, ((PKIN_SPIRE_Z0, 2.2, 2.2), (PKIN_HELM_Z + 2.0, 1.7, 1.7), (224.0, 0.7, 0.7), (225.0, 1.3, 1.3),
+                 (226.6, 1.3, 1.3), (227.6, 0.5, 0.5), (PKIN_SPIRE_Z, 0.05, 0.05)), gmin, gold, 4 if lite else 8)
+
+
+def pkin_collision(m, spec, gmin, mat):
+    """The podium (the whole outline, 18 m), the wings and the tower's stages as blocks."""
+    T, u, v = _pkin_frame(spec)
+    P = _local(T, u, v)
+    ring = np.asarray(spec.ring, np.float64)[:, :2]
+    ring = ring if buildings_area(ring) > 0 else ring[::-1]
+    _prism(m, [tuple(p) for p in ring], gmin - 1.0, gmin + PKIN_PODIUM_Z, mat)
+    for w in PKIN_WINGS:
+        for x0, x1, y0, y1 in _mirror(w[:4]):
+            _lbox(m, P, x0, x1, y0, y1, gmin + PKIN_PODIUM_Z, gmin + w[4], mat)
+    x0, x1, y0, y1, top = PKIN_FRONT
+    _lbox(m, P, x0, x1, y0, y1, gmin + PKIN_PODIUM_Z, gmin + top, mat)
+    _prism(m, [P(x, y) for x, y in _hall_ring(4)], gmin + PKIN_PODIUM_Z, gmin + PKIN_HALL[5], mat)
+    p0, p1, q0, q1 = PKIN_PAVILION
+    for half, z0, z1 in ((PKIN_BASE_H, PKIN_PODIUM_Z, PKIN_BASE_Z), (PKIN_BASE_H, PKIN_BASE_Z, PKIN_TERRACE_Z),
+                         (PKIN_UPPER_H, PKIN_TERRACE_Z, PKIN_UPPER_Z), (PKIN_CLOCK_H, PKIN_UPPER_Z, PKIN_CLOCK_Z),
+                         (PKIN_CROWN_H, PKIN_CLOCK_Z, PKIN_CROWN_Z)):
+        _lbox(m, P, -half, half, -half, half, gmin + z0, gmin + z1, mat)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            xs, ys = sorted((sx * p0, sx * p1)), sorted((sy * q0, sy * q1))
+            _lbox(m, P, *xs, *ys, gmin + PKIN_PODIUM_Z, gmin + PKIN_BASE_Z, mat)
+
+
 BUILDERS = {"eiffel": (eiffel, eiffel_collision, EIFFEL_ANTENNA_Z, EIFFEL_COLOUR, "iron"),
             "arc": (arc, arc_collision, ARC_H, ARC_COLOUR, "floodlit"),
             "bigben": (bigben, bigben_collision, BB_H, BB_COLOUR, "floodlit"),
             "colosseum": (colosseum, colosseum_collision, sum(COL_TIERS) + COL_ATTIC_H, COL_COLOUR, "stone"),
-            "liberty": (liberty, liberty_collision, SOL_TORCH_Z, SOL_COPPER, "stone")}
+            "liberty": (liberty, liberty_collision, SOL_TORCH_Z, SOL_COPPER, "stone"),
+            "pkin": (pkin, pkin_collision, PKIN_SPIRE_Z, PKIN_COLOUR, "floodlit")}
 
 
 # ------------------------------------------------------------------------------------------- the glue
@@ -734,7 +959,7 @@ def material(name):
 
 def build(m, spec, gmin, mat, lite=False, tokens=None):
     """Its model into m in mat; tokens: its lit parts' materials, {"lamp": the Eiffel Tower's and the Colosseum's
-    lamps, "dial": Big Ben's dials} (without them, all in mat)."""
+    lamps, "dial": Big Ben's and the Palace of Culture's dials} (without them, all in mat)."""
     BUILDERS[spec.facade][0](m, spec, gmin, mat, lite, tokens=tokens)
 
 

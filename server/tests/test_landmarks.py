@@ -228,7 +228,8 @@ class PalaceOfCultureTest(unittest.TestCase):
                 self.assertLess(len(T), bld.MAX_MESH_VERTS // 6)
                 gold = P[T[(C[T[:, 0], :3] == landmarks.PKIN_GOLD[:3]).all(1)]].reshape(-1, 3)
                 self.assertGreater(gold[:, 2].min(), 12.0 + landmarks.PKIN_SPIRE_Z0 - 0.1, "the spire gilded")
-                self.assertTrue((C[:, :3] == landmarks.PKIN_COLOUR[:3]).any(), "its ceramic facade")
+                tone = tuple(round(255 * c) for c in bld.facade_tone([c / 255 for c in landmarks.PKIN_COLOUR[:3]]))
+                self.assertTrue((C[:, :3] == tone).all(1).any(), "its ceramic facade (#C6AE7F, as plan() tints it)")
 
     def test_stepped_tower_its_dials_and_far_version(self):
         ring, v = self.ring()
@@ -253,6 +254,71 @@ class PalaceOfCultureTest(unittest.TestCase):
         col = mesh(spec, collision=True)[0]
         self.assertGreater(col[:, 2].max(), landmarks.PKIN_CLOCK_Z, "the tower collides to its crown")
         self.assertAlmostEqual(np.sort(col[:, 2])[len(col) // 4], 18.0, delta=0.5, msg="the podium's roof driven on")
+
+    def faces(self, lite=False, ring=None):
+        """[(material name, its vertices (4, 3), their uvs (4, 2), colour)] of the model's quads (pairs of triangles
+        on the same four vertices, as Mesh.quad makes them) and its other triangles' materials."""
+        spec = bld.landmark_spec(self.ring()[0] if ring is None else ring, "pkin")
+        m = bld.Mesh()
+        landmarks.build(m, spec, 0.0, (bld.MATERIALS.index(bld.LANDMARK_FLOODLIT), landmarks.PKIN_COLOUR), lite,
+                        bld._landmark_tokens())
+        return m.arrays()
+
+    def test_facade_textured_as_the_generic_buildings(self):
+        """(the user's in-game look, 2026-11-17: one flat colour, no windows) its walls in the window sheet, a band a
+        floor (~3.5 m), a window a pilaster bay; the plain parts in stucco, the roofs flat roofs, the spire gold."""
+        P, UV, T, M, C = self.faces()
+        name = np.array(bld.MATERIALS)[M]
+        fac, stucco, roof = (name == bld.FACADE), (name == bld.STUCCO), (name == bld.ROOF_FLAT)
+        self.assertGreater(int(fac.sum()), 3000, "its walls in the window sheet")
+        self.assertGreater(int(stucco.sum()), 1000, "pilasters, cornices, attics, pinnacles: plain stucco")
+        self.assertGreater(int(roof.sum()), 10, "its roofs and terraces")
+        tone = bld.facade_tone([c / 255 for c in landmarks.PKIN_COLOUR[:3]])
+        self.assertTrue(np.allclose(C[T[fac, 0], :3] / 255.0, tone, atol=0.003), "tinted #C6AE7F as plan() would")
+        self.assertTrue(np.allclose(C[T[stucco, 0], :3] / 255.0, np.array(tone) * landmarks.PKIN_PLAIN_K, atol=0.003))
+        # the window sheet's tall-window band, one band a floor: each wall quad's v the band, its height a floor
+        t = T[fac]
+        v = UV[t][:, :, 1]
+        self.assertTrue(((v >= 0.75) & (v <= 1.0)).all(), "the sheet's band 0 (tall windows) only")
+        dz = np.ptp(P[t][:, :, 2], axis=1)
+        dv = np.ptp(v, axis=1)
+        self.assertTrue((dv > 0.24).all())
+        self.assertTrue(((dz > 3.1) & (dz < 3.9)).all(), f"a window row a floor: {dz.min():.2f}-{dz.max():.2f} m")
+        # a bay a window, the pilasters' spacing: the quad's width over its windows (two cells or one)
+        du = np.ptp(UV[t][:, :, 0], axis=1)
+        wins = np.where(du > 0.4, 2, 1)
+        width = np.ptp(P[t][:, :, :2], axis=1)
+        width = np.sqrt(width[:, 0] * width[:, 0] + width[:, 1] * width[:, 1])
+        bay = width / wins
+        self.assertTrue(((bay > landmarks.PKIN_PILASTER_M - 0.01) & (bay < 2 * landmarks.PKIN_PILASTER_M)).all())
+        self.assertLess(float(np.median(bay)), 4.0, "most bays the pilasters' 3.6 m")
+        # roofs flat and up; the gold on the spire alone; the dials in their own material
+        rz = P[T[roof]][:, :, 2]
+        self.assertTrue((np.ptp(rz, axis=1) < 1e-6).all(), "the roofs flat")
+        gold = (C[T[:, 0], :3] == landmarks.PKIN_GOLD[:3]).all(1)
+        self.assertGreater(P[T[gold]][:, :, 2].min(), landmarks.PKIN_SPIRE_Z0 - 0.1, "gold on the spire alone")
+        self.assertTrue((name[gold] == bld.LANDMARK_FLOODLIT).all(), "(the spire floodlit)")
+        self.assertTrue((name == bld.LANDMARK_DIAL).any())
+        # the plain parts' UVs from their place (a texture, not one texel)
+        self.assertGreater(float(np.ptp(UV[T[stucco]][:, :, 0])), 10.0)
+        # far away: textured too, a quad a floor
+        Pl, UVl, Tl, Ml, _Cl = self.faces(lite=True)
+        fl = np.array(bld.MATERIALS)[Ml] == bld.FACADE
+        self.assertGreater(int(fl.sum()), 200, "far away: its walls in the window sheet too")
+        dzl = np.ptp(Pl[Tl[fl]][:, :, 2], axis=1)
+        self.assertTrue(((dzl > 3.1) & (dzl < 4.6)).all(), "(a floor; the low wings' one 4.5 m)")
+        self.assertTrue(((UVl[Tl[fl]][:, :, 1] >= 0.75)).all())
+
+    def test_lit_windows_at_night_as_any_tower(self):
+        """its walls in the plaster sheet: its night map lights their windows (nightlights.lua), as a generic tower's;
+        the model through build() emits that material."""
+        lua = os.path.join(ROOT, "mod", "beamng_earth", "lua", "ge", "extensions", "beamngEarth", "nightlights.lua")
+        with open(lua, encoding="utf-8") as fh:
+            self.assertRegex(fh.read(), bld.FACADE + r" = \{ '[0-9. ]+', [1-9]")
+        spec = bld.landmark_spec(self.ring()[0], "pkin")
+        drawn = bld.build([(spec, 0.0, 0.0)])
+        used = {drawn[4][i] for i in np.unique(drawn[3])}
+        self.assertTrue({bld.FACADE, bld.STUCCO, bld.ROOF_FLAT, bld.LANDMARK_DIAL} <= used, used)
 
 
 class TileTest(unittest.TestCase):

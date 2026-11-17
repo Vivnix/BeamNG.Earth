@@ -30,6 +30,7 @@ import osmyears
 import ships
 import staging
 import francehouses
+import plbuildings
 
 FLOOR_M = 3.0               # m per storey (residential)
 GROUND_FLOOR_SHOP_M = 4.2   # m, a shop's ground floor
@@ -82,6 +83,8 @@ REGION_FACADE_TINTS = {
                       "bne_bld_fac_salmon", "bne_bld_fac_yellow", "bne_bld_fac_blue", "bne_bld_fac_green",
                       "bne_bld_fac_rose"),
 }
+REGION_FACADE_TINTS["pl"] = ("bne_bld_fac_cream", "bne_bld_fac_white", "bne_bld_fac_sand", "bne_bld_fac_yellow",
+                             "bne_bld_fac_rose", "bne_bld_fac_grey", "bne_bld_fac_cream")    # (muted pastels)
 PAINT_TINTS = ("bne_bld_fac_blue", "bne_bld_fac_green", "bne_bld_fac_rose", "bne_bld_fac_yellow")   # painted houses
 BRICK_TINTS = ("bne_bld_fac_white", "bne_bld_fac_brickdark", "bne_bld_fac_brickwarm")   # the brick band's
 SHOP = "bne_bld_shop"
@@ -918,6 +921,12 @@ STYLES = {
                   paint=0.0, wall_tints=(0, 1, 2, 3, 4, 5, 6, 8)),
     "cool": Style("cool", 0.3, ((SIDING, 0.4),), 0.05, 0.1, 0.3, (_DARK, (ROOF_METAL, (0, 1, 2, 3))), pitch=30.0,
                   paint=0.3, barn_red=0.5),
+    # Poland (plbuildings.active: its borders; BNE_PL_BUILDINGS=off): plaster and little brick under red, brown and
+    # graphite tiled or metal-tile roofs, hipped ones ("kopertowy") and a house or two with a flat roof. No porches,
+    # dressed stone or barn red; Style has no field for the plastered blocks' colours: REGION_FACADE_TINTS["pl"]
+    "pl": Style("pl", 0.12, ((STUCCO, 0.7),), 0.0, 0.1, 0.45,
+                (_CLAY, (ROOF_SLATE, (5, 9)), (ROOF_SLATE, (7, 8)), (ROOF_METAL, (3, 4)), _CLAY),
+                pitch=38.0, paint=0.2, wall_tints=(0, 1, 2, 3, 4, 7, 8, 9), attached=0.6),
 }
 
 
@@ -925,6 +934,8 @@ def region_style(lat, lon):
     """The Style of the region around (lat, lon) (None: the US East's)."""
     if lat is None or lon is None:
         return STYLES["us_east"]
+    if plbuildings.active(lat, lon):                            # Poland (its borders, not a box: Slubice is not)
+        return STYLES["pl"]
     if 24.0 <= lat <= 72.0 and -170.0 <= lon <= -52.0:          # North America (and Canada)
         if lon < -100.0:
             return STYLES["us_west"]

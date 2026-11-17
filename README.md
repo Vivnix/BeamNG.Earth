@@ -66,7 +66,7 @@ You can help support development by reporting [issues](https://github.com/TecnaG
   mapped in OpenStreetMap (building and roof colours) are used where Overture has none, and pre-war towers are built
   in masonry from their mapped construction years. Buildings show
   out to about 3 miles: simpler versions past 1 mile, and a light skyline beyond that; the tallest towers (200 ft and
-  up) go on to about 12 miles (22 at Far, the horizon at Max); bridges show out to about 3 miles too.
+  up) go on to about 12 miles (22 at Far, the horizon at Max); bridges show out to about 3 miles too. In Poland (by its borders) houses are plastered in pastels under red, brown and graphite tiled or metal-tile roofs; `BNE_PL_BUILDINGS=off` turns that off.
 - Roads painted into the ground itself (no floating road surface), with lane markings, sidewalks and curbs, curb ramps, storm drains, cobblestone streets,
   traffic islands, roundabouts (a granite truck apron and a planted, raised island, curbs round the ring into the entries,
   give-way lines at every entry, splitter islands where the map has a refuge), rural motorways with shoulders and toll booths; the ground graded under them, with

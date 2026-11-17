@@ -227,33 +227,95 @@ class PalaceOfCultureTest(unittest.TestCase):
                 self.assertGreater(len(T), 2000, "stages, pilasters, attics and pinnacles: not a block")
                 self.assertLess(len(T), bld.MAX_MESH_VERTS // 6)
                 gold = P[T[(C[T[:, 0], :3] == landmarks.PKIN_GOLD[:3]).all(1)]].reshape(-1, 3)
-                self.assertGreater(gold[:, 2].min(), 12.0 + landmarks.PKIN_SPIRE_Z0 - 0.1, "the spire gilded")
+                self.assertGreater(gold[:, 2].min(), 12.0 + landmarks.PKIN_LANTERN_Z - 0.1, "the ball and spire gilded")
                 tone = tuple(round(255 * c) for c in bld.facade_tone([c / 255 for c in landmarks.PKIN_COLOUR[:3]]))
-                self.assertTrue((C[:, :3] == tone).all(1).any(), "its ceramic facade (#C6AE7F, as plan() tints it)")
+                self.assertTrue((C[:, :3] == tone).all(1).any(), "its grey sandstone facade, as plan() tints it")
 
-    def test_stepped_tower_its_dials_and_far_version(self):
-        ring, v = self.ring()
+    def local(self, spec, P):
+        """P's (x across, y along the complex's axis, z) on the tower's axis."""
+        T, u, v = landmarks._pkin_frame(spec)
+        q = P[:, :2] - T
+        return np.stack([q @ u, q @ v, P[:, 2]], 1)
+
+    def test_stages_as_the_photo_from_the_west(self):
+        """(the user's photo from the west, 2026-11-17: the clock on the small top stage under the spire, no
+        buttresses) the main shaft one width from 67 to 135 m, the belfry 145-168 m, the clock stage 168-185 m under
+        its copper roof to 190 m, the ball and the spire."""
+        ring, _v = self.ring()
         spec = bld.landmark_spec(ring, "pkin")
-        P = mesh(spec)[0]
-        axis = np.array((30.0, -20.0)) + v * landmarks.PKIN_AXIS_OFF
-        r = np.hypot(P[:, 0] - axis[0], P[:, 1] - axis[1])
-        for z0, z1, at_most in ((74.0, 113.9, 31.5), (121.0, 141.0, 26.0), (158.0, 168.0, 14.0), (190.0, 204.0, 9.0),
-                                (207.0, 237.0, 2.5)):
-            with self.subTest(z=z0):
-                self.assertLess(r[(P[:, 2] > z0) & (P[:, 2] < z1)].max(), at_most, "it steps in as it rises")
+        P, _UV, T, _M, C = mesh(spec)
+        L = self.local(spec, P)
+        half = np.maximum(np.abs(L[:, 0]), np.abs(L[:, 1]))
+        tz = P[T][:, :, 2]
+        for zz in (75.0, 100.0, 112.0, 120.0, 130.0):          # (the faces across each height: the shaft's walls)
+            with self.subTest(shaft=zz):
+                on = (tz.min(1) < zz - 0.1) & (tz.max(1) > zz + 0.1)
+                w = half[T[on]].max()
+                self.assertTrue(landmarks.PKIN_BASE_H - 0.05 < w < landmarks.PKIN_BASE_H + 0.5, f"one width: {w}")
+        for z0, z1, at_most, what in ((145.5, 167.9, landmarks.PKIN_BELFRY_H + 0.7, "the belfry"),
+                                      (174.0, 184.7, landmarks.PKIN_CLOCK_H + 0.7, "the clock stage"),
+                                      (190.5, 237.1, 1.6, "the lantern, the ball and the spire")):
+            with self.subTest(what):
+                self.assertLess(half[(P[:, 2] > z0) & (P[:, 2] < z1)].max(), at_most)
+        self.assertGreater(half[(P[:, 2] > 135.7) & (P[:, 2] < 145.0)].max(), landmarks.PKIN_BASE_H,
+                           "the crown of pinnacles round the belfry's foot")
+        copper = P[T[(C[T[:, 0], :3] == landmarks.PKIN_PATINA[:3]).all(1)]].reshape(-1, 3)
+        self.assertGreater(len(copper), 0, "the clock stage's copper-green roof")
+        self.assertTrue(((copper[:, 2] > 184.5) & (copper[:, 2] < 190.1)).all(), "the copper on that roof alone")
         m = bld.Mesh()
         landmarks.build(m, spec, 0.0, (0, landmarks.PKIN_COLOUR), False, {"dial": (2, landmarks.PKIN_DIAL)})
         P2, _UV, T2, M2, _C = m.arrays()
-        dz = P2[T2[M2 == 2]].reshape(-1, 3)[:, 2]
-        self.assertGreater(len(dz), 0, "its four dials in their own material (lit at night)")
-        self.assertTrue(((dz > landmarks.PKIN_UPPER_Z) & (dz < landmarks.PKIN_CLOCK_Z)).all(), "on the clock stage")
+        dial = P2[T2[M2 == 2]].reshape(-1, 3)
+        self.assertGreater(len(dial), 0, "its four dials in their own material (lit at night)")
+        self.assertTrue(((dial[:, 2] > 168.0) & (dial[:, 2] < 185.0)).all(), "on the clock stage, not the belfry")
+        self.assertAlmostEqual(float(np.ptp(dial[:, 2])), 2 * landmarks.PKIN_DIAL_R, delta=0.1)
+        dl = self.local(spec, dial)
+        self.assertAlmostEqual(float(np.maximum(np.abs(dl[:, 0]), np.abs(dl[:, 1])).max()),
+                               landmarks.PKIN_CLOCK_H + 0.15, delta=0.05, msg="on its faces")
         self.assertEqual(landmarks.material("pkin"), "floodlit")
-        lite = mesh(spec, lite=True)
-        self.assertLess(len(lite[2]), len(mesh(spec)[2]) / 3, "far away: its blocks alone")
-        self.assertAlmostEqual(lite[0][:, 2].max(), 237.0, delta=0.5)
+
+    def test_far_version_and_collision(self):
+        ring, _v = self.ring()
+        spec = bld.landmark_spec(ring, "pkin")
+        m = bld.Mesh()
+        landmarks.build(m, spec, 0.0, (0, landmarks.PKIN_COLOUR), True, {"dial": (2, landmarks.PKIN_DIAL)})
+        Pl, _UV, Tl, Ml, Cl = m.arrays()
+        self.assertLess(len(Tl), len(mesh(spec)[2]) / 3, "far away: its blocks alone")
+        self.assertAlmostEqual(Pl[:, 2].max(), 237.0, delta=0.5)
+        dz = Pl[Tl[Ml == 2]].reshape(-1, 3)[:, 2]
+        self.assertGreater(len(dz), 0)
+        self.assertTrue(((dz > 168.0) & (dz < 185.0)).all(), "far away too: the clock on the top stage")
+        L = self.local(spec, Pl)
+        half = np.maximum(np.abs(L[:, 0]), np.abs(L[:, 1]))
+        self.assertLess(half[(Pl[:, 2] > 168.5) & (Pl[:, 2] < 184.5)].max(), landmarks.PKIN_CLOCK_H + 0.7)
+        self.assertTrue((Cl[:, :3] == landmarks.PKIN_PATINA[:3]).all(1).any(), "its copper roof")
         col = mesh(spec, collision=True)[0]
-        self.assertGreater(col[:, 2].max(), landmarks.PKIN_CLOCK_Z, "the tower collides to its crown")
+        self.assertAlmostEqual(col[:, 2].max(), landmarks.PKIN_ROOF_Z, delta=0.1, msg="the tower collides to its roof")
         self.assertAlmostEqual(np.sort(col[:, 2])[len(col) // 4], 18.0, delta=0.5, msg="the podium's roof driven on")
+
+    def test_courtyards_open(self):
+        """(the user's plan of the Palace, 2026-11-17: open courtyards) the map's inner rings (Spec.holes, as
+        tile_buildings gives them through plan()) left open: no podium roof over them, walls facing the yard; the
+        collision too."""
+        ring, _v = self.ring()
+        T, u, v = landmarks._pkin_frame(bld.landmark_spec(ring, "pkin"))
+        yard = np.array([T + u * x + v * y for x, y in ((40.0, 40.0), (40.0, 64.0), (60.0, 64.0), (60.0, 40.0))])
+        spec = bld.plan(ring, {"landmark": "pkin", "_holes": [yard]})
+        self.assertEqual(len(spec.holes), 1)
+        self.assertIsNone(bld.landmark_spec(ring, "pkin").holes, "(no inner rings: none)")
+        c = yard.mean(0)
+        for coll in (False, True):
+            with self.subTest(collision=coll):
+                P, _UV, Tr, _M, _C = mesh(spec, collision=coll)
+                tri = P[Tr]
+                cen = tri.mean(1)
+                lc = self.local(spec, cen)
+                inside = (np.abs(lc[:, 0] - 50.0) < 9.9) & (np.abs(lc[:, 1] - 52.0) < 11.9)
+                self.assertFalse((inside & (np.ptp(tri[:, :, 2], axis=1) < 1e-6)).any(), "no roof over the yard")
+                n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+                near = (np.abs(lc[:, 0] - 40.0) < 0.05) & (np.abs(lc[:, 1] - 52.0) < 12.0) & (np.abs(n[:, 2]) < 1e-6)
+                self.assertTrue(near.any(), "its walls")
+                self.assertTrue(((n[near, :2] * (c - cen[near, :2])).sum(1) > 0).all(), "facing the yard")
 
     def faces(self, lite=False, ring=None):
         """[(material name, its vertices (4, 3), their uvs (4, 2), colour)] of the model's quads (pairs of triangles
@@ -274,8 +336,11 @@ class PalaceOfCultureTest(unittest.TestCase):
         self.assertGreater(int(stucco.sum()), 1000, "pilasters, cornices, attics, pinnacles: plain stucco")
         self.assertGreater(int(roof.sum()), 10, "its roofs and terraces")
         tone = bld.facade_tone([c / 255 for c in landmarks.PKIN_COLOUR[:3]])
-        self.assertTrue(np.allclose(C[T[fac, 0], :3] / 255.0, tone, atol=0.003), "tinted #C6AE7F as plan() would")
-        self.assertTrue(np.allclose(C[T[stucco, 0], :3] / 255.0, np.array(tone) * landmarks.PKIN_PLAIN_K, atol=0.003))
+        self.assertTrue(np.allclose(C[T[fac, 0], :3] / 255.0, tone, atol=0.003), "tinted as plan() would")
+        dark = (C[T[:, 0], :3] / 255.0 < 0.3).all(1)                      # (the belfry's arched openings)
+        self.assertTrue((stucco & dark).any())
+        self.assertTrue(np.allclose(C[T[stucco & ~dark, 0], :3] / 255.0, np.array(tone) * landmarks.PKIN_PLAIN_K,
+                                    atol=0.003))
         # the window sheet's tall-window band, one band a floor: each wall quad's v the band, its height a floor
         t = T[fac]
         v = UV[t][:, :, 1]
@@ -283,7 +348,10 @@ class PalaceOfCultureTest(unittest.TestCase):
         dz = np.ptp(P[t][:, :, 2], axis=1)
         dv = np.ptp(v, axis=1)
         self.assertTrue((dv > 0.24).all())
-        self.assertTrue(((dz > 3.1) & (dz < 3.9)).all(), f"a window row a floor: {dz.min():.2f}-{dz.max():.2f} m")
+        tall = P[t][:, :, 2].min(1) > landmarks.PKIN_BAND_Z - 0.01      # (over the string course: taller windows)
+        self.assertTrue(tall.any())
+        self.assertTrue(((dz[~tall] > 3.1) & (dz[~tall] < 3.9)).all(), f"a window row a floor: {dz.min():.2f} m")
+        self.assertTrue(((dz[tall] > 4.5) & (dz[tall] < 5.6)).all(), "its arched storeys over the 30th floor")
         # a bay a window, the pilasters' spacing: the quad's width over its windows (two cells or one)
         du = np.ptp(UV[t][:, :, 0], axis=1)
         wins = np.where(du > 0.4, 2, 1)
@@ -296,7 +364,7 @@ class PalaceOfCultureTest(unittest.TestCase):
         rz = P[T[roof]][:, :, 2]
         self.assertTrue((np.ptp(rz, axis=1) < 1e-6).all(), "the roofs flat")
         gold = (C[T[:, 0], :3] == landmarks.PKIN_GOLD[:3]).all(1)
-        self.assertGreater(P[T[gold]][:, :, 2].min(), landmarks.PKIN_SPIRE_Z0 - 0.1, "gold on the spire alone")
+        self.assertGreater(P[T[gold]][:, :, 2].min(), landmarks.PKIN_LANTERN_Z - 0.1, "gold on the ball and spire")
         self.assertTrue((name[gold] == bld.LANDMARK_FLOODLIT).all(), "(the spire floodlit)")
         self.assertTrue((name == bld.LANDMARK_DIAL).any())
         # the plain parts' UVs from their place (a texture, not one texel)

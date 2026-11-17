@@ -5,8 +5,8 @@
   must) and a raised planter curb round the planting. An island too small for both keeps today's single curb band.
 - outer_curbs: the ring's outside curb between its entries, in towns (the asphalt ended in the grass).
 - entry_marks: the give-way line across every entry (it was Sweden's and Germany's alone): a dashed transverse line
-  (markings.wait_lines; Czechia V 6b, Poland P-12, France / Italy / Austria likewise), triangles where the yield line
-  is a row of them (the US, MUTCD 3B.16).
+  (markings.wait_lines; Czechia V 6b, France / Italy / Austria likewise), triangles where the yield line is a row of
+  them (the US, MUTCD 3B.16; Poland's P-13, Dz.U. 2019 poz. 2311 zał. 2 4.2.4: plmarkings.p13).
 - drop_on_islands: the signs standing inside a roundabout's loop (Nachod's two 50 signs stood on the apron).
 BNE_ROUNDABOUTS=off turns all three off. Pure numpy (like urbanground)."""
 import math
@@ -238,6 +238,10 @@ def entry_marks(roads_list, signals, country, priority, crosswalks, left_hand=Fa
     if not arms:
         return [], {}
     import markings
+    if str(country or "").upper() == "PL":
+        import plmarkings
+        teeth, cuts = plmarkings.p13(arms, crosswalks, left_hand)
+        return list(teeth), cuts
     if str(country or "").upper() in TEETH_COUNTRIES:
         teeth, _gone = markings.give_way_lines(arms, crosswalks, left_hand)
         return list(teeth), {}

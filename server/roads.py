@@ -11961,6 +11961,16 @@ def build_tile(frame, tx, ty, cells, elev, urban_fn=None, walks=None, bridges=No
         de_ctl = designs.decide(roads, de_ctx, reach, signals, country, priority)
         crosswalks, jlines, jramps, teeth, zebras = designs.junction_paint(
             de_ctl, roads, de_ctx, crosswalks, jlines, jramps, nodes, signals, left_hand)
+    elif str(country or "").upper() == "PL" and nodes is not None and walks is not None:
+        # Poland: the paint the map's nodes say (plmarkings, Dz.U. 2019 poz. 2311 zał. 2): P-10 at its crossings, P-14 at
+        # signals, P-12 at a stop sign, P-13 at a give-way sign and a roundabout's entries, nothing at an equal junction;
+        # the road's lines end at them, the kerb ramps kept (no nodes read: the guesses below, as before)
+        import plmarkings
+        import roundabouts as _rb
+        import secrossings as _cx
+        crosswalk_look = _cx.M15_LOOK
+        crosswalks, teeth, jramps, jlines = plmarkings.paint(roads, nodes, signals, country, left_hand, _rb.enabled())
+        zebras = [(np.array([cw["a"], cw["b"]])[:, :2], cw["w"] / 2) for cw in crosswalks if not cw.get("stop")]
     elif walks is not None and str(country or "").upper() != "SE":
         # every other country: a give-way line across each roundabout entry (roundabouts.entry_marks)
         import roundabouts as _rb

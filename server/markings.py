@@ -364,12 +364,13 @@ def _past_crossing(along, st, crosswalks, spec, at, gap, room):
     return at
 
 
-def stop_lines(arms, crosswalks, mapped=None, left_hand=False, w=M13_W):
+def stop_lines(arms, crosswalks, mapped=None, left_hand=False, w=M13_W, kerb=M14_KERB_M, crosswalk_m=None):
     """(stop lines [{"a", "b", "w", "stop": True}], line cuts {fid: [(junction point, u, m along)]}) of arms [(fid, spec,
     centreline from the junction, half the crossing road's width, what)] (furniture.give_way_arms): M13 across the lanes
     coming in, where the map has it (mapped: (n, 2), secrossings.nodes) or else at least 1.0 m from the crossing road's
     edge (VGU 2024 12.2.1.4.1), and at signals before any crossing. The road's lines end at it. w: the line's width
-    (Germany's Haltlinie: Z294_W)."""
+    (Germany's Haltlinie: Z294_W); kerb: m from the crossing road's edge to its middle; crosswalk_m: m it stands before
+    a crosswalk, at signals or not (None: Sweden's, 2.0 at signals, else 1.0; Poland's P-12 and P-14: plmarkings)."""
     import furniture
     out, cuts = [], {}
     for fid, spec, line, wide, what in arms:
@@ -378,7 +379,7 @@ def stop_lines(arms, crosswalks, mapped=None, left_hand=False, w=M13_W):
             continue
         st = np.arange(0.0, min(s[-1], M14_LOOK_M), 1.0)
         along = np.stack([np.interp(st, s, line[:, k]) for k in range(3)], 1)
-        at = wide + M14_KERB_M
+        at = wide + kerb
         if mapped is not None and len(mapped):      # (within half the arm: further up it is the next junction's)
             d = dnp.hypot(along[:, None, 0] - mapped[:, 0], along[:, None, 1] - mapped[:, 1])
             on = d.min(0) < spec.width / 2
@@ -387,8 +388,8 @@ def stop_lines(arms, crosswalks, mapped=None, left_hand=False, w=M13_W):
             if len(near):
                 at = max(at, float(near.min()))
         signal = what == furniture.G_SIGNAL
-        at = _past_crossing(along, st, crosswalks, spec, at, M13_SIGNAL_CROSSWALK_M if signal else M14_CROSSWALK_M,
-                            float("inf") if signal else CAR_ROOM_M)
+        gap = crosswalk_m if crosswalk_m is not None else M13_SIGNAL_CROSSWALK_M if signal else M14_CROSSWALK_M
+        at = _past_crossing(along, st, crosswalks, spec, at, gap, float("inf") if signal else CAR_ROOM_M)
         if at + 2.0 > s[-1]:
             continue                        # (a stub: nowhere to stop)
         c, _, n, (lo, hi) = _way_in(line, s, at, spec, left_hand)
@@ -398,60 +399,70 @@ def stop_lines(arms, crosswalks, mapped=None, left_hand=False, w=M13_W):
     return out, cuts
 
 
-def wait_lines(arms, crosswalks, left_hand=False):
+def wait_lines(arms, crosswalks, left_hand=False, dash=Z341_DASH, gap=Z341_GAP, w=Z341_W, what=None, mapped=None,
+               **spot):
     """(dashes [(4, 3) quads], line cuts {fid: [(junction point, u, m along)]}) of Germany's Wartelinie Z 341 on arms
     [(fid, spec, centreline from the junction, half the crossing road's width)] (designs.line_arms: the 205 arms and a
     roundabout's entries): where stop_lines stands a line (at least 1.0 m from the crossing road's edge, past a
     crosswalk with no room for a car before it; a stub none), across the half coming in, whole 0.50 m dashes 0.25 m
-    apart (markings.dashes) in the middle of it, each Z341_W wide. The road's lines end at it, as at a stop line."""
+    apart (markings.dashes) in the middle of it, each Z341_W wide. The road's lines end at it, as at a stop line.
+    dash, gap, w: the dashes' length across the road, the gap between them and their depth along it (Poland's P-14:
+    plmarkings); what, mapped, spot (kerb, crosswalk_m): stop_lines' for the spot (what: G_STOP's unless given)."""
     import furniture
-    lines, cuts = stop_lines([(fid, spec, line, wide, furniture.G_STOP) for fid, spec, line, wide in arms], crosswalks,
-                             None, left_hand, Z341_W)
-    pitch = Z341_DASH + Z341_GAP
+    lines, cuts = stop_lines([(fid, spec, line, wide, what or furniture.G_STOP) for fid, spec, line, wide in arms],
+                             crosswalks, mapped, left_hand, w, **spot)
+    pitch = dash + gap
     out = []
     for ln in lines:
         a, b = np.asarray(ln["a"], np.float64), np.asarray(ln["b"], np.float64)
         d = b - a
         span = float(dnp.hypot(*d[:2]))
-        count = int((span + Z341_GAP) // pitch)
+        count = int((span + gap) // pitch)
         if count < 1:
             continue
         n = d / span                                        # (across the lane: d's z is 0)
-        t = np.array([-n[1], n[0], 0.0]) * Z341_W / 2      # (along the road: the Breitstrich's half width)
-        spare = (span - (count * pitch - Z341_GAP)) / 2
-        for p in dashes(np.stack([a + n * spare, b - n * spare]), (Z341_DASH, Z341_GAP)):
+        t = np.array([-n[1], n[0], 0.0]) * w / 2           # (along the road: the Breitstrich's half width)
+        spare = (span - (count * pitch - gap)) / 2
+        for p in dashes(np.stack([a + n * spare, b - n * spare]), (dash, gap)):
             out.append(np.stack([p[0] + t, p[-1] + t, p[-1] - t, p[0] - t]))
     return out, cuts
 
 
-def give_way_lines(arms, crosswalks, left_hand=False):
+def give_way_lines(arms, crosswalks, left_hand=False, base=M14_BASE, height=M14_H, gap=M14_GAP, kerb=M14_KERB_M,
+                   crosswalk_m=M14_CROSSWALK_M, cuts=None):
     """(triangles [(3, 3) array], indices of the crosswalks rows that go) of arms [(fid, spec, centreline from the
     junction, half the crossing road's width)] (furniture.give_way_arms): across the lanes coming in, points to the
-    drivers; past a crosswalk on the arm, and in place of its stop line (M13 is for B2 and signals: 4 kap. 1, 3 §§)."""
+    drivers; past a crosswalk on the arm, and in place of its stop line (M13 is for B2 and signals: 4 kap. 1, 3 §§).
+    base, height, gap: the triangles' (Sweden's M14 unless given; Poland's P-13: plmarkings); kerb: m from the crossing
+    road's edge to their bases; crosswalk_m: m they stand before a crosswalk; cuts: a dict given, the road's lines end
+    at the triangles' tips ({fid: [(junction point, u, m along)]}, as stop_lines')."""
     teeth, gone = [], set()
-    pitch = M14_BASE + M14_GAP
-    for _, spec, line, wide in arms:
+    pitch = base + gap
+    for fid, spec, line, wide in arms:
         s = np.r_[0.0, np.cumsum(dnp.hypot(*np.diff(line[:, :2], axis=0).T))]
         if s[-1] < 1.0:
             continue
         st = np.arange(0.0, min(s[-1], M14_LOOK_M), 1.0)
         along = np.stack([np.interp(st, s, line[:, k]) for k in range(3)], 1)
-        at = wide + M14_KERB_M
+        at = wide + kerb
         for j, cw in enumerate(crosswalks):
             d = dnp.hypot(*(along[:, :2] - 0.5 * (cw["a"][:2] + cw["b"][:2])).T)
             i = int(np.argmin(d))
             if cw.get("stop") and d[i] < spec.width / 2 + 1.0:
                 gone.add(j)
                 at = max(at, float(st[i]))
-        at = _past_crossing(along, st, crosswalks, spec, at, M14_CROSSWALK_M, CAR_ROOM_M)
-        if at + M14_H + 2.0 > s[-1]:
+        at = _past_crossing(along, st, crosswalks, spec, at, crosswalk_m, CAR_ROOM_M)
+        if at + height + 2.0 > s[-1]:
             continue                        # (a stub: nowhere to stop)
         c, t, n, (lo, hi) = _way_in(line, s, at, spec, left_hand)
-        count = int((hi - lo + M14_GAP) // pitch)
+        count = int((hi - lo + gap) // pitch)
         for k in range(count):
             mid = c[:2] + n * ((lo + hi) / 2 + (k - (count - 1) / 2) * pitch)
-            tri = [mid + n * M14_BASE / 2, mid - n * M14_BASE / 2, mid - t * M14_H]
+            tri = [mid + n * base / 2, mid - n * base / 2, mid - t * height]
             teeth.append(np.c_[np.array(tri), np.full(3, c[2])])
+        if cuts is not None and count:
+            u = (along[1, :2] - along[0, :2]) if len(along) > 1 else line[1, :2] - line[0, :2]
+            cuts.setdefault(fid, []).append((line[0, :2].copy(), u / max(float(dnp.hypot(*u)), 1e-6), at + height))
     return teeth, gone
 
 

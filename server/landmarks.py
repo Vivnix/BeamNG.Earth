@@ -125,14 +125,16 @@ def lamp(m, p, r, mat):
         m.tri(p0, p1, p2, uv, uv, uv, mat)
 
 
-def _slab(m, corners, z0, z1, mat):
-    """A box over the quadrilateral corners (4 (x, y), counter-clockwise) from z0 to z1: its sides, top and bottom."""
+def _slab(m, corners, z0, z1, mat, bottom=True):
+    """A box over the quadrilateral corners (4 (x, y), counter-clockwise) from z0 to z1: its sides, top and bottom (none
+    with bottom False: standing on a roof)."""
     uv = (0.0, 0.0)
     for k in range(4):
         a, b = corners[k], corners[(k + 1) % 4]
         m.quad((a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1), uv, uv, uv, uv, mat)
     m.poly([(x, y, z1) for x, y in corners], [uv] * 4, mat)
-    m.poly([(x, y, z0) for x, y in corners[::-1]], [uv] * 4, mat)
+    if bottom:
+        m.poly([(x, y, z0) for x, y in corners[::-1]], [uv] * 4, mat)
 
 
 def _frame(spec):
@@ -289,11 +291,11 @@ def _local(c, u, v):
     return lambda x, y: (c[0] + u[0] * x + v[0] * y, c[1] + u[1] * x + v[1] * y)
 
 
-def _lbox(m, P, x0, x1, y0, y1, z0, z1, mat):
+def _lbox(m, P, x0, x1, y0, y1, z0, z1, mat, bottom=True):
     """A box from x0..x1 along u, y0..y1 along v (P: _local), z0..z1."""
     if x1 - x0 < 1e-3 or y1 - y0 < 1e-3 or z1 - z0 < 1e-3:
         return
-    _slab(m, [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], z0, z1, mat)
+    _slab(m, [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], z0, z1, mat, bottom)
 
 
 def _oriented(spec):
@@ -748,6 +750,28 @@ PKIN_COLOUR = (198, 174, 127, 255)                  # #C6AE7F
 PKIN_GOLD = (242, 194, 0, 255)                      # #F2C200 (the spire)
 PKIN_DIAL = (236, 232, 220, 255)
 PKIN_PILASTER_M = 3.6           # m between the pilasters (the facade's vertical rhythm)
+# Its facade textured as the generic buildings' (the user's in-game look, 2026-11-17: one flat colour, no windows, an
+# untextured placeholder beside the textured blocks round it). The walls of its blocks in the plaster window sheet
+# (buildings.FACADE, t_highrise_plaster: its night map lights the windows as on any tower), tinted #C6AE7F as plan()
+# tints a stone-coloured supertall's (facade_tone: 0.77 / 0.68 / 0.50), in its tall-window band (BAND_TALL, band 0)
+# one floor of PKIN_FLOOR_M a band; of that band only its two tall windows (the third, a wide picture window, is no
+# Socialist Realist window): a bay a window, the bays the pilasters' (PKIN_PILASTER_M, so a window sits between two of
+# them), two bays a quad (the sheet's u from PKIN_CELLS[0] to [3], the windows at its quarters), an odd bay's quad the
+# first window alone. Far away (lite) a quad a floor, the whole sheet repeating every PKIN_LITE_SHEET_M (its big window
+# too: a texel or two away). The pilasters, cornices, attics, parapets, pinnacles, buttresses and the crown's helm in
+# plain stucco (buildings.STUCCO, no windows) of the same tint, darkened by PKIN_PLAIN_K to the sheet's wall (its
+# plaster 0.70 against the stucco's 0.79, the textures' mean); the roofs and terraces (an up-facing face of
+# PKIN_ROOF_M2 or more) flat roof (buildings.ROOF_FLAT) as a generic flat roof's; the spire gilded and the dials as
+# before. The walls lose the floodlit glow: lit windows at night instead, as every tower round it.
+PKIN_FLOOR_M = 3.5              # m a floor (its window rows)
+PKIN_CELLS = (22 / 1024, 257 / 1024, 270 / 1024, 505 / 1024)   # the band's two tall windows' bays (u: from, to)
+PKIN_BAND_V = (0.75 + 1.5 / 1024, 1.0 - 1.5 / 1024)            # band 0's v (Collada: the sheet's top quarter)
+PKIN_LITE_SHEET_M = 2 * PKIN_PILASTER_M * 1024 / (505 - 22)    # m per sheet far away (its windows a bay apart)
+PKIN_PLAIN_K = 0.88
+PKIN_ROOF = (0.62, 0.62, 0.64)  # (ROOF_TINTS' mid grey)
+PKIN_ROOF_M2 = 30.0
+PKIN_PLAIN_BAY_M = 2.5          # a wall shorter than this: plain stucco (far away PKIN_LITE_PLAIN_M: the podium's
+PKIN_LITE_PLAIN_M = 8.0         # 188 walls, 1.6 km round, a quad a floor each would be 3,000 triangles)
 
 
 def _pkin_frame(spec):
@@ -769,10 +793,118 @@ def _prism(m, pts, z0, z1, mat):
     m.poly([(x, y, z1) for x, y in pts], [uv] * n, mat)
 
 
+def _pkin_looks():
+    """(facade, plain, roof): the Palace's textured materials (buildings.MATERIALS' indices, vertex colours)."""
+    import buildings
+    tone = buildings.facade_tone(tuple(c / 255.0 for c in PKIN_COLOUR[:3]))
+
+    def rgba(t, k=1.0):
+        return tuple(int(max(0, min(255, round(255 * v * k)))) for v in t) + (255,)
+    mi = buildings.MATERIALS.index
+    return ((mi(buildings.FACADE), rgba(tone)), (mi(buildings.STUCCO), rgba(tone, PKIN_PLAIN_K)),
+            (mi(buildings.ROOF_FLAT), rgba(PKIN_ROOF)))
+
+
+class _WorldUV:
+    """m's quad / tri / poly with each face's UVs from its place (m / SIDING_UV_M along a wall and up it, m /
+    ROOF_UV_M across a roof) and an up-facing face of PKIN_ROOF_M2 or more in `roof`: the plain parts (_lbox,
+    _pinnacle, beam: their UVs 0, one texel) drawn through it textured."""
+
+    def __init__(self, m, roof):
+        import buildings
+        self.m, self.roof = m, roof
+        self.wall_m, self.roof_m = buildings.SIDING_UV_M, buildings.ROOF_UV_M
+
+    def _uv(self, pts, mat):
+        p = np.asarray(pts, np.float64)
+        q = np.roll(p, -1, axis=0)
+        nx = float(((p[:, 1] - q[:, 1]) * (p[:, 2] + q[:, 2])).sum())     # (Newell: twice the area along each axis)
+        ny = float(((p[:, 2] - q[:, 2]) * (p[:, 0] + q[:, 0])).sum())
+        nz = float(((p[:, 0] - q[:, 0]) * (p[:, 1] + q[:, 1])).sum())
+        a = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if a > 1e-12 and abs(nz) > 0.99 * a:                    # flat: a roof (up, big enough) or a ledge
+            s = self.wall_m
+            if nz > 0 and a / 2 >= PKIN_ROOF_M2 and self.roof is not None:
+                mat, s = self.roof, self.roof_m
+            return [(x / s, y / s) for x, y, _z in pts], mat
+        h = math.sqrt(nx * nx + ny * ny)
+        tx, ty = (-ny / h, nx / h) if h > 1e-12 else (1.0, 0.0)  # (along the face, to the right seen from outside)
+        s = self.wall_m
+        return [((x * tx + y * ty) / s, z / s) for x, y, z in pts], mat
+
+    def quad(self, a, b, c, d, _ua, _ub, _uc, _ud, mat):
+        uv, mat = self._uv((a, b, c, d), mat)
+        self.m.quad(a, b, c, d, *uv, mat)
+
+    def tri(self, a, b, c, _ua, _ub, _uc, mat):
+        uv, mat = self._uv((a, b, c), mat)
+        self.m.tri(a, b, c, *uv, mat)
+
+    def poly(self, pts3, _uv, mat):
+        uv, mat = self._uv(pts3, mat)
+        self.m.poly(pts3, uv, mat)
+
+
+def _pkin_walls(m, w, pts, z0, z1, looks, lite, zf=None, top=0.0, hidden=()):
+    """The walls of the counter-clockwise ring pts (tile x, y) from z0 to z1 in the window sheet: floor by floor
+    (PKIN_FLOOR_M), a bay a pilaster's spacing, two a quad (PKIN_CELLS; lite: a quad a floor, PKIN_LITE_SHEET_M);
+    plain stucco (w: _WorldUV) under zf, the top m under z1, a wall shorter than PKIN_PLAIN_BAY_M and the walls
+    `hidden` (their indices: inside another block, a quad)."""
+    facade, plain = looks[0], looks[1]
+    zf = z0 if zf is None or lite else zf
+    zt = z1 - (0.0 if lite else top)                            # (far away: the floors from its foot to its top)
+    v0, v1 = PKIN_BAND_V
+    uv = (0.0, 0.0)
+    n = len(pts)
+    for k in range(n):
+        a, b = pts[k], pts[(k + 1) % n]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L = float(dnp.hypot(dx, dy))
+        if L < 0.05:
+            continue
+        if L < (PKIN_LITE_PLAIN_M if lite else PKIN_PLAIN_BAY_M) or zt - zf < 2.0 or k in hidden:
+            w.quad((a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1), uv, uv, uv, uv, plain)
+            continue
+        for za, zb in ((z0, zf), (zt, z1)):                     # the plinth and the band under the cornice
+            if zb - za > 1e-6:
+                w.quad((a[0], a[1], za), (b[0], b[1], za), (b[0], b[1], zb), (a[0], a[1], zb), uv, uv, uv, uv, plain)
+        nf = max(1, int(round((zt - zf) / PKIN_FLOOR_M)))
+        fh = (zt - zf) / nf
+        if lite:
+            spans = ((0.0, 1.0, 0.0, L / PKIN_LITE_SHEET_M),)
+        else:
+            nb = max(1, int(L / PKIN_PILASTER_M))
+            spans = tuple((j / nb, min(j + 2, nb) / nb, PKIN_CELLS[0], PKIN_CELLS[3] if j + 2 <= nb else PKIN_CELLS[1])
+                          for j in range(0, nb, 2))
+        for f in range(nf):
+            za, zb = zf + f * fh, zf + (f + 1) * fh
+            for t0, t1, u0, u1 in spans:
+                pa, pb = (a[0] + dx * t0, a[1] + dy * t0), (a[0] + dx * t1, a[1] + dy * t1)
+                m.quad((*pa, za), (*pb, za), (*pb, zb), (*pa, zb), (u0, v0), (u1, v0), (u1, v1), (u0, v1), facade)
+
+
+def _pkin_block(m, w, pts, z0, z1, looks, lite, zf=None, top=0.0, hidden=()):
+    """A block on the counter-clockwise ring pts: its walls (_pkin_walls) and its flat roof (w: a roof, or stucco when
+    small)."""
+    _pkin_walls(m, w, pts, z0, z1, looks, lite, zf, top, hidden)
+    w.poly([(x, y, z1) for x, y in pts], [(0.0, 0.0)] * len(pts), looks[1])
+
+
+def _pilaster(w, P, x0, x1, y0, y1, z0, z1, side, mat):
+    """A pilaster's box against a wall (side: the face against it, 0..3 as _corners' edges, from y0 round): its other
+    three faces (its top under the cornice, its back in the wall)."""
+    c = [P(x, y) for x, y in _corners(x0, x1, y0, y1)]
+    uv = (0.0, 0.0)
+    for k in range(4):
+        if k != side:
+            a, b = c[k], c[(k + 1) % 4]
+            w.quad((a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1), uv, uv, uv, uv, mat)
+
+
 def _pinnacle(m, P, x, y, z, w, h, mat):
     """A pinnacle at (x, y) on z: a square shaft w wide, its pyramid cap to z + h (12 triangles)."""
     zs = z + h * 0.55
-    _lbox(m, P, x - w / 2, x + w / 2, y - w / 2, y + w / 2, z, zs, mat)
+    _lbox(m, P, x - w / 2, x + w / 2, y - w / 2, y + w / 2, z, zs, mat, bottom=False)
     b = w * 0.6
     base = [P(x - b, y - b), P(x + b, y - b), P(x + b, y + b), P(x - b, y + b)]
     apex = (*P(x, y), z + h)
@@ -786,33 +918,37 @@ def _corners(x0, x1, y0, y1):
     return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
 
 
-def _pkin_stage(m, P, box, z0, z1, mat, lite, pin=0.0, pilasters=True):
-    """A stage of the tower or a wing: its block, and near by its pilasters (one every PKIN_PILASTER_M up each face),
-    a cornice, an attic parapet over the roof and a pinnacle pin m high on each of its corners (none with pin 0)."""
+def _pkin_stage(m, w, P, box, z0, z1, looks, lite, pin=0.0, pilasters=True, hidden=()):
+    """A stage of the tower or a wing: its block (its walls in the window sheet, _pkin_block), and near by its
+    pilasters (one every PKIN_PILASTER_M up each face, between its window bays), a cornice, an attic parapet over the
+    roof and a pinnacle pin m high on each of its corners (none with pin 0), in plain stucco (w: _WorldUV). hidden:
+    its faces (as _corners' edges, from y0 round) in another block, plain and bare."""
     x0, x1, y0, y1 = box
-    _lbox(m, P, x0, x1, y0, y1, z0, z1, mat)
+    _pkin_block(m, w, [P(*q) for q in _corners(x0, x1, y0, y1)], z0, z1, looks, lite, top=0.8, hidden=hidden)
     if lite:
         return
+    mat = looks[1]
     if pilasters:
-        e, w = 0.45, 0.9
-        for a0, a1, b, sgn, ax in ((x0, x1, y0, -1, 0), (x0, x1, y1, 1, 0), (y0, y1, x0, -1, 1), (y0, y1, x1, 1, 1)):
-            k = int((a1 - a0) / PKIN_PILASTER_M)
+        e, pw = 0.45, 0.9
+        for a0, a1, b, sgn, ax, side in ((x0, x1, y0, -1, 0, 2), (x0, x1, y1, 1, 0, 0), (y0, y1, x0, -1, 1, 1),
+                                         (y0, y1, x1, 1, 1, 3)):
+            k = int((a1 - a0) / PKIN_PILASTER_M) if (side + 2) % 4 not in hidden else 0
             for t in (a0 + np.arange(1, k) * (a1 - a0) / k if k > 1 else ()):
                 lo, hi = sorted((b, b + sgn * e))
                 if ax == 0:
-                    _lbox(m, P, t - w / 2, t + w / 2, lo, hi, z0, z1 - 1.0, mat)
+                    _pilaster(w, P, t - pw / 2, t + pw / 2, lo, hi, z0, z1 - 1.0, side, mat)
                 else:
-                    _lbox(m, P, lo, hi, t - w / 2, t + w / 2, z0, z1 - 1.0, mat)
+                    _pilaster(w, P, lo, hi, t - pw / 2, t + pw / 2, z0, z1 - 1.0, side, mat)
     o = 0.6                                                            # the cornice
-    _lbox(m, P, x0 - o, x1 + o, y0 - o, y1 + o, z1 - 0.8, z1, mat)
+    _lbox(w, P, x0 - o, x1 + o, y0 - o, y1 + o, z1 - 0.8, z1, mat)
     t, h = 0.5, 1.8                                                    # the attic's parapet round the roof
-    _lbox(m, P, x0, x1, y0, y0 + t, z1, z1 + h, mat)
-    _lbox(m, P, x0, x1, y1 - t, y1, z1, z1 + h, mat)
-    _lbox(m, P, x0, x0 + t, y0 + t, y1 - t, z1, z1 + h, mat)
-    _lbox(m, P, x1 - t, x1, y0 + t, y1 - t, z1, z1 + h, mat)
+    _lbox(w, P, x0, x1, y0, y0 + t, z1, z1 + h, mat, bottom=False)
+    _lbox(w, P, x0, x1, y1 - t, y1, z1, z1 + h, mat, bottom=False)
+    _lbox(w, P, x0, x0 + t, y0 + t, y1 - t, z1, z1 + h, mat, bottom=False)
+    _lbox(w, P, x1 - t, x1, y0 + t, y1 - t, z1, z1 + h, mat, bottom=False)
     if pin > 0:
         for x, y in _corners(x0 + 0.6, x1 - 0.6, y0 + 0.6, y1 - 0.6):
-            _pinnacle(m, P, x, y, z1 + h, max(0.9, pin * 0.18), pin, mat)
+            _pinnacle(w, P, x, y, z1 + h, max(0.9, pin * 0.18), pin, mat)
 
 
 def _mirror(box):
@@ -830,54 +966,60 @@ def _hall_ring(n):
 
 
 def pkin(m, spec, gmin, mat, lite=False, tokens=None):
-    """The Palace of Culture and Science (its ceramic facade floodlit in mat, the spire gilded; its four clock dials in
-    tokens' "dial": lit from behind at night)."""
+    """The Palace of Culture and Science: its walls in the generic buildings' window sheet, its pilasters, cornices,
+    attics and pinnacles in plain stucco, its roofs flat roofs (_pkin_looks), the spire gilded (in mat, floodlit), its
+    four clock dials in tokens' "dial" (lit from behind at night)."""
     T, u, v = _pkin_frame(spec)
     P = _local(T, u, v)
     dial_mat = (tokens or {}).get("dial")
-    stone, gold = mat, (mat[0], PKIN_GOLD)
+    looks = _pkin_looks()
+    stone, gold = looks[1], (mat[0], PKIN_GOLD)
+    w = _WorldUV(m, looks[2])
     dial = (dial_mat[0], PKIN_DIAL) if dial_mat is not None else (mat[0], PKIN_DIAL)
     z = lambda h: gmin + h                                                     # noqa: E731
     # the podium: the map's whole outline raised to 18 m
     ring = np.asarray(spec.ring, np.float64)[:, :2]
     ring = ring if buildings_area(ring) > 0 else ring[::-1]
-    _prism(m, [tuple(p) for p in ring], z(-1.0), z(PKIN_PODIUM_Z), stone)
+    _pkin_block(m, w, [tuple(p) for p in ring], z(-1.0), z(PKIN_PODIUM_Z), looks, lite, zf=z(0.0), top=0.6)
     # the wings on it
-    for w in PKIN_WINGS:
-        for box in _mirror(w[:4]):
-            _pkin_stage(m, P, box, z(PKIN_PODIUM_Z), z(w[4]), stone, lite, 3.5 if w[4] > 25.0 else 2.5,
+    for wing in PKIN_WINGS:
+        for box in _mirror(wing[:4]):
+            _pkin_stage(m, w, P, box, z(PKIN_PODIUM_Z), z(wing[4]), looks, lite, 3.5 if wing[4] > 25.0 else 2.5,
                         pilasters=False)
-    _pkin_stage(m, P, PKIN_FRONT[:4], z(PKIN_PODIUM_Z), z(PKIN_FRONT[4]), stone, lite, 2.5, pilasters=False)
-    _prism(m, [P(x, y) for x, y in _hall_ring(4 if lite else 10)], z(PKIN_PODIUM_Z), z(PKIN_HALL[5]), stone)
+    _pkin_stage(m, w, P, PKIN_FRONT[:4], z(PKIN_PODIUM_Z), z(PKIN_FRONT[4]), looks, lite, 2.5, pilasters=False)
+    _pkin_block(m, w, [P(x, y) for x, y in _hall_ring(4 if lite else 10)], z(PKIN_PODIUM_Z), z(PKIN_HALL[5]), looks,
+                lite, top=0.6)
     # the tower: the lower shaft and its four corner pavilions (the corner turrets, pinnacled), to 67 m
     b = PKIN_BASE_H
-    _pkin_stage(m, P, (-b, b, -b, b), z(PKIN_PODIUM_Z), z(PKIN_BASE_Z), stone, lite)
+    _pkin_stage(m, w, P, (-b, b, -b, b), z(PKIN_PODIUM_Z), z(PKIN_BASE_Z), looks, lite)
     p0, p1, q0, q1 = PKIN_PAVILION
     for sx in (-1, 1):
         for sy in (-1, 1):
             xs, ys = sorted((sx * p0, sx * p1)), sorted((sy * q0, sy * q1))
-            _pkin_stage(m, P, (*xs, *ys), z(PKIN_PODIUM_Z), z(PKIN_BASE_Z), stone, lite, 5.0)
+            _pkin_stage(m, w, P, (*xs, *ys), z(PKIN_PODIUM_Z), z(PKIN_BASE_Z), looks, lite, 5.0)
     # the shaft: its core and four corner piers to the terrace, pinnacled there; narrower over it to 139 m
     s, pi_ = PKIN_SHAFT_H, PKIN_PIER_IN
-    _lbox(m, P, -s, s, -s, s, z(PKIN_BASE_Z), z(PKIN_TERRACE_Z), stone)
+    _pkin_block(m, w, [P(*q) for q in _corners(-s, s, -s, s)], z(PKIN_BASE_Z), z(PKIN_TERRACE_Z), looks, lite,
+                top=1.0)
     for sx in (-1, 1):
         for sy in (-1, 1):
             xs, ys = sorted((sx * pi_, sx * b)), sorted((sy * pi_, sy * b))
-            _pkin_stage(m, P, (*xs, *ys), z(PKIN_BASE_Z), z(PKIN_TERRACE_Z), stone, lite, 4.5)
+            _pkin_stage(m, w, P, (*xs, *ys), z(PKIN_BASE_Z), z(PKIN_TERRACE_Z), looks, lite, 4.5,
+                        hidden=(3 if sx > 0 else 1, 0 if sy > 0 else 2))   # (its inner faces, in the core)
     if not lite:                                                               # the core's faces between the piers
         for t in np.linspace(-pi_ + 1.5, pi_ - 1.5, 6):
-            for x0, x1, y0, y1 in ((t - 0.45, t + 0.45, -s - 0.45, -s), (t - 0.45, t + 0.45, s, s + 0.45),
-                                   (-s - 0.45, -s, t - 0.45, t + 0.45), (s, s + 0.45, t - 0.45, t + 0.45)):
-                _lbox(m, P, x0, x1, y0, y1, z(PKIN_BASE_Z), z(PKIN_TERRACE_Z - 1.0), stone)
+            for x0, x1, y0, y1, side in ((t - 0.45, t + 0.45, -s - 0.45, -s, 2), (t - 0.45, t + 0.45, s, s + 0.45, 0),
+                                         (-s - 0.45, -s, t - 0.45, t + 0.45, 1), (s, s + 0.45, t - 0.45, t + 0.45, 3)):
+                _pilaster(w, P, x0, x1, y0, y1, z(PKIN_BASE_Z), z(PKIN_TERRACE_Z - 1.0), side, stone)
     h = PKIN_UPPER_H
-    _pkin_stage(m, P, (-h, h, -h, h), z(PKIN_TERRACE_Z), z(PKIN_UPPER_Z), stone, lite, 7.0)
+    _pkin_stage(m, w, P, (-h, h, -h, h), z(PKIN_TERRACE_Z), z(PKIN_UPPER_Z), looks, lite, 7.0)
     # the clock stage, buttressed from its corners down to the stage under it, its four dials
     c_ = PKIN_CLOCK_H
-    _pkin_stage(m, P, (-c_, c_, -c_, c_), z(PKIN_UPPER_Z), z(PKIN_CLOCK_Z), stone, lite, 4.0)
+    _pkin_stage(m, w, P, (-c_, c_, -c_, c_), z(PKIN_UPPER_Z), z(PKIN_CLOCK_Z), looks, lite, 4.0)
     if not lite:
         for sx in (-1, 1):
             for sy in (-1, 1):
-                beam(m, (*P(sx * (c_ - 0.4), sy * (c_ - 0.4)), z(PKIN_UPPER_Z + 18.0)),
+                beam(w, (*P(sx * (c_ - 0.4), sy * (c_ - 0.4)), z(PKIN_UPPER_Z + 18.0)),
                      (*P(sx * (h - 1.5), sy * (h - 1.5)), z(PKIN_UPPER_Z + 1.0)), 1.4, stone)
     n = 12 if lite else 28
     uv = (0.0, 0.0)
@@ -896,14 +1038,14 @@ def pkin(m, spec, gmin, mat, lite=False, tokens=None):
             m.tri(cen, b2, a, uv, uv, uv, dial)                                # (seen from either side)
     # the crown: a square stage, then the helm tapering into the spire
     r = PKIN_CROWN_H
-    _pkin_stage(m, P, (-r, r, -r, r), z(PKIN_CLOCK_Z), z(PKIN_CROWN_Z), stone, lite, 3.5)
+    _pkin_stage(m, w, P, (-r, r, -r, r), z(PKIN_CLOCK_Z), z(PKIN_CROWN_Z), looks, lite, 3.5)
     lo = [P(*q) for q in _corners(-r, r, -r, r)]
     t_ = PKIN_HELM_TOP_H
     hi = [P(*q) for q in _corners(-t_, t_, -t_, t_)]
     for k in range(4):
-        m.quad((*lo[k], z(PKIN_CROWN_Z)), (*lo[(k + 1) % 4], z(PKIN_CROWN_Z)), (*hi[(k + 1) % 4], z(PKIN_HELM_Z)),
+        w.quad((*lo[k], z(PKIN_CROWN_Z)), (*lo[(k + 1) % 4], z(PKIN_CROWN_Z)), (*hi[(k + 1) % 4], z(PKIN_HELM_Z)),
                (*hi[k], z(PKIN_HELM_Z)), uv, uv, uv, uv, stone)
-    m.poly([(*q, z(PKIN_HELM_Z)) for q in hi], [uv] * 4, stone)
+    w.poly([(*q, z(PKIN_HELM_Z)) for q in hi], [uv] * 4, stone)
     # the gilded spire, a ball part-way up
     _loft(m, P, ((PKIN_SPIRE_Z0, 2.2, 2.2), (PKIN_HELM_Z + 2.0, 1.7, 1.7), (224.0, 0.7, 0.7), (225.0, 1.3, 1.3),
                  (226.6, 1.3, 1.3), (227.6, 0.5, 0.5), (PKIN_SPIRE_Z, 0.05, 0.05)), gmin, gold, 4 if lite else 8)

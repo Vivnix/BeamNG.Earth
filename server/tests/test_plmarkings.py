@@ -157,6 +157,25 @@ class P10Test(unittest.TestCase):
         self.assertEqual(set(ramps), {("e", 1), ("e", -1)}, "the lowered kerbs")
         self.assertEqual(marks, [])
 
+    def bare_on(self, cls, bare):
+        rs = [road("s", cls, ((0.0, 0.0), (100.0, 0.0)), 6.0)]
+        found = nodes([], [(50.0, 1.0, secrossings.M15)])
+        found["bare"] = [(50.0, 1.0)] if bare else []
+        return plmarkings.paint(rs, found, NONE)
+
+    def test_bare_crossing_on_service_road_is_not_painted(self):
+        walks, _, ramps, _ = self.bare_on("service", True)
+        self.assertEqual([w for w in walks if w.get("paint", True)], [])
+        self.assertEqual(set(ramps), {("s", 1), ("s", -1)}, "the lowered kerbs stay")
+
+    def test_bare_crossing_on_residential_is_painted(self):
+        walks, _, _, _ = self.bare_on("residential", True)
+        self.assertEqual(len(walks), 1)
+
+    def test_tagged_zebra_on_service_road_is_painted(self):
+        walks, _, _, _ = self.bare_on("service", False)
+        self.assertEqual(len(walks), 1)
+
     def test_sweden_keeps_its_own(self):
         walks, _, _ = secrossings.place(TEE, nodes([], [(50.0, 1.0, secrossings.M15)]))
         self.assertEqual(walks[0]["w"], 3.0)

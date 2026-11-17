@@ -92,7 +92,9 @@ def paint(roads, nodes, signals=None, country="PL", left_hand=False, rings=True)
     (secrossings.nodes'): the P-10 crossings and the P-12 lines (crosswalks, the lines "stop"), P-13's triangles,
     P-14's rectangles and the cycle crossings' squares (mark polygons), the lowered kerbs at every crossing, and where
     the roads' lines end at a transverse line."""
-    crosswalks, marks, ramps = secrossings.place(roads, nodes, zebra_l=P10_L)
+    # a bare highway=crossing on a service road (a car park's or a drive's exit) is not painted: in Poland P-10 is only
+    # where it is marked (Dz.U. 2019 poz. 2311 zał. 2 pkt 4.2.1), and those usually have no zebra; its kerbs stay
+    crosswalks, marks, ramps = secrossings.place(roads, nodes, zebra_l=P10_L, bare_off=("service",))
     by = arms(roads, signals, country, nodes["priority"], rings)
     mapped = nodes["stop_lines"]
     stops, cuts = markings.stop_lines([a[:4] + (furniture.G_STOP,) for a in by if a[4] == P12], crosswalks, mapped,

@@ -127,10 +127,12 @@ def nodes(frame, infra_list):
         ll = np.array([q[1] for q in found], np.float64)
         e, n, _ = frame.geodetic_to_enu(ll[:, 1], ll[:, 0], 0.0)
         xy = np.column_stack([np.asarray(e), np.asarray(n)])
-    crossings, lines, priority, zebras, signals, de, refuges = [], [], [], [], [], [], []
+    crossings, lines, priority, zebras, signals, de, refuges, bare = [], [], [], [], [], [], [], []
     for (cls, _, tag), p in zip(found, xy if found else ()):
         if cls == "crossing":
             crossings.append((float(p[0]), float(p[1]), paint(tag)))
+            if "crossing" not in tag and "crossing:markings" not in tag:
+                bare.append((float(p[0]), float(p[1])))     # (no word on its paint: place's bare_off asks)
             de.append((float(p[0]), float(p[1]), de_paint(tag)))
             if str(tag.get("crossing:island", "")).lower() == "yes":      # (a refuge in the road: a splitter island, plan 038)
                 refuges.append((float(p[0]), float(p[1])))
@@ -147,7 +149,7 @@ def nodes(frame, infra_list):
         return any(math.hypot(z[0] - q[0], z[1] - q[1]) < SIGNALS_NEAR_M for q in signals)
     zebras = [z for z in zebras if not lit(z)]
     de = [(x, y, 0 if w and lit((x, y)) else w) for x, y, w in de]
-    return {"crossings": crossings, "zebras": zebras, "de_crossings": de, "islands": refuges,
+    return {"crossings": crossings, "bare": bare, "zebras": zebras, "de_crossings": de, "islands": refuges,
             "stop_lines": np.array(lines, np.float64).reshape(-1, 2),
             "priority": np.array(priority, np.float64).reshape(-1, 3)}
 
@@ -174,7 +176,7 @@ def _squares(mid, u, n, half, z):
     return out
 
 
-def place(roads, found, on=None, zebra_l=None):
+def place(roads, found, on=None, zebra_l=None, bare_off=()):
     """(crosswalks [{"a", "b", "w"[, "paint": False]}], squares [(4, 3)], ramps {(fid, side): [(point, u, t0, t1)]}) of the
     crossing nodes in found (nodes) on the paved roads in roads [(fid, spec, centreline (k, 3), lon)]: square to the road
     from kerb to kerb, a crosswalk without paint standing for M16's band so the lines stop at it too. Crossing and cycle
@@ -182,7 +184,8 @@ def place(roads, found, on=None, zebra_l=None):
     each is on. A crossing with no paint still gets its lowered kerbs; a node on a junction is left out. on: a list
     given, each crosswalk's road (fid, spec) appended to it in the crosswalks' order (Germany's: designs.junction_paint
     asks where a Fußgängerüberweg may be). zebra_l: m along the road of every zebra (None: Sweden's, M15_L and
-    M15_FAST_L above M15_FAST_KMH; Poland's P-10: plmarkings)."""
+    M15_FAST_L above M15_FAST_KMH; Poland's P-10: plmarkings). bare_off: road classes on which a crossing with no
+    word on its paint (found["bare"], nodes) is not painted, its kerbs still lowered (default: none, Sweden's)."""
     lines = [(fid, spec, np.asarray(pts, np.float64)) for fid, spec, pts, _ in roads
              if spec.kind in ("paved", "cobble") and spec.cls != "motorway" and len(pts) >= 2]
     walks, squares, ramps, taken = [], [], {}, []
@@ -194,14 +197,17 @@ def place(roads, found, on=None, zebra_l=None):
     d = b[:, :2] - a[:, :2]
     l2 = np.maximum((d * d).sum(1), 1e-9)
     meet = np.array([arms[0][3][:2] for arms in furniture._arms(roads).values() if len(arms) >= 3]).reshape(-1, 2)
+    bare = set(found.get("bare", ())) if bare_off else ()
     for x, y, what in found["crossings"]:
-        t = np.clip(((np.array([x, y]) - a[:, :2]) * d).sum(1) / l2, 0.0, 1.0)
+        t =np.clip(((np.array([x, y]) - a[:, :2]) * d).sum(1) / l2, 0.0, 1.0)
         q = a[:, :2] + d * t[:, None]
         off = dnp.hypot(q[:, 0] - x, q[:, 1] - y)
         i = int(np.argmin(off))
         if off[i] > NODE_NEAR_M:
             continue                    # (on a footway, or a road not in this tile's list)
         fid, spec, _ = lines[own[i]]
+        if (x, y) in bare and spec.cls in bare_off:
+            what = 0
         c = q[i]
         if len(meet) and dnp.hypot(*(meet - c).T).min() < ON_JUNCTION_M:
             continue

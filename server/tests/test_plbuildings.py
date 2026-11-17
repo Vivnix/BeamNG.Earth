@@ -83,6 +83,42 @@ class GateTest(unittest.TestCase):
             self.assertEqual(Borders.asked, 0)
 
 
+class KeyTest(unittest.TestCase):
+    """The cache keys of buildings drawn in Poland name the border data (a tile built without it is built again)."""
+
+    def frame(self, p):
+        import geodesy
+        return geodesy.EnuFrame(*p)
+
+    def test_away_from_poland_nothing_added(self):
+        box = (-600.0, -600.0, 600.0, 600.0)
+        with borders():
+            for p in (BERLIN, VILNIUS, MUNICH, (39.29, -76.61)):     # (Prague is inside BOX: keyed, as near Germany)
+                self.assertEqual(pl.cache_parts(self.frame(p), box), (), p)
+
+    def test_switch_off_nothing_added(self):
+        with borders(), mock.patch.object(pl, "ON", False):
+            self.assertEqual(pl.cache_parts(self.frame(WARSAW), (-600.0, -600.0, 600.0, 600.0)), ())
+
+    def test_absent_differs_from_present(self):
+        box = (-600.0, -600.0, 600.0, 600.0)
+        sigs = {}
+        for name, idx in (("present", Borders()), ("absent", __import__("countrybounds").Absent())):
+            with borders(idx), mock.patch("countrybounds.signature", return_value="sig"):
+                sigs[name] = pl.cache_parts(self.frame(WARSAW), box)
+        self.assertEqual(sigs["present"], ("sig",))
+        self.assertEqual(sigs["absent"], ("sig:absent",))
+        with borders(), mock.patch("countrybounds.signature", return_value="sig"):
+            self.assertEqual(pl.cache_parts(self.frame(WARSAW), box), sigs["present"])
+
+    def test_block_worker_keys(self):
+        import blockworker
+        box = (-600.0, -600.0, 600.0, 600.0)
+        with borders():
+            self.assertEqual(blockworker._pl_key(self.frame(BERLIN), box), ())
+            self.assertEqual(len(blockworker._pl_key(self.frame(WARSAW), box)), 1)
+
+
 class StyleTest(unittest.TestCase):
     def test_region_style(self):
         with borders():

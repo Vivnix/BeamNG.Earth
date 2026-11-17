@@ -30,3 +30,31 @@ def active(lat, lon):
     except Exception as e:      # (a corrupt band file, an earthfast without country_index: the stock look)
         log.warning("country borders: %s: %s (not Poland)", type(e).__name__, e)
         return False
+
+
+def signature():
+    """The border data Poland's style rests on, for the cache keys of buildings drawn in Poland: countrybounds.signature(),
+    with ":absent" where the index is Absent or cannot be had (a tile built then has the stock style, and must not be
+    taken for one built with the borders). Never raises."""
+    try:
+        import countrybounds
+        sig = countrybounds.signature()
+        absent = isinstance(countrybounds.bundled(), countrybounds.Absent)
+    except Exception as e:
+        log.warning("country borders: %s: %s", type(e).__name__, e)
+        sig, absent = "unknown", True
+    return sig + ":absent" if absent else sig
+
+
+def cache_parts(frame, box):
+    """What a cache key of buildings over the frame-local box (x0, y0, x1, y1) adds for Poland's style: () with the
+    switch off or the box away from BOX (the key exactly as before, the border data not asked), else (signature(),)."""
+    if not ON:
+        return ()
+    import numpy as np
+    x0, y0, x1, y1 = (float(v) for v in tuple(box)[:4])
+    lat, lon, _ = frame.enu_to_geodetic(np.array([x0, x1, x0, x1], np.float64), np.array([y0, y0, y1, y1], np.float64),
+                                        0.0)
+    if lat.max() < BOX[0] or lat.min() > BOX[1] or lon.max() < BOX[2] or lon.min() > BOX[3]:
+        return ()
+    return (signature(),)

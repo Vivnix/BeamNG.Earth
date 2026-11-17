@@ -193,6 +193,68 @@ class LibertyTest(unittest.TestCase):
         self.assertGreater(col.arrays()[0][:, 2].max(), landmarks.SOL_BASE_Z)
 
 
+class PalaceOfCultureTest(unittest.TestCase):
+    """The Palace of Culture and Science (OSM relation 1319250): the whole complex on its footprint, the tower on its
+    axis 17.8 m east of the footprint box's centre, 237 m to the spire's tip."""
+
+    def ring(self, flip=False, start=0):
+        # the map's footprint's box (265.7 m across the complex's axis, 216 m along it), turned as it lies (its axis
+        # to the Congress Hall at bearing ~250 deg), round (30, -20)
+        u = np.array([-0.344, 0.939])
+        v = np.array([-u[1], u[0]])
+        r = [np.array((30.0, -20.0)) + u * su * 132.8 + v * sv * 108.0
+             for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        r = np.array(r[start:] + r[:start])
+        return (r[::-1] if flip else r), v
+
+    def test_of(self):
+        self.assertEqual(landmarks.of("r1319250@93"), "pkin")
+        self.assertIsNone(landmarks.of("w1319250@93"), "(a way of that id is another building)")
+
+    def test_its_real_size_on_its_footprint(self):
+        for flip, start in ((False, 0), (True, 1), (False, 3)):     # (whichever way the footprint's ring runs)
+            ring, v = self.ring(flip, start)
+            spec = bld.landmark_spec(ring, "pkin")
+            P, _UV, T, _M, C = mesh(spec, gmin=12.0)
+            with self.subTest(flip=flip, start=start):
+                self.assertAlmostEqual(P[:, 2].max(), 12.0 + 237.0, delta=0.5, msg="237 m to the spire's tip")
+                self.assertAlmostEqual(P[:, 2].min(), 11.0, delta=0.1, msg="on its ground (the podium 1 m into it)")
+                tip = P[P[:, 2] > 12.0 + 230.0, :2].mean(0)
+                axis = np.array((30.0, -20.0)) + v * landmarks.PKIN_AXIS_OFF
+                self.assertLess(np.hypot(*(tip - axis)), 0.5, "the tower on its axis, east of the box's centre")
+                lo, hi = ring.min(0) - 1.0, ring.max(0) + 1.0
+                self.assertTrue(((P[:, :2] >= lo) & (P[:, :2] <= hi)).all(), "within its footprint")
+                self.assertGreater(len(T), 2000, "stages, pilasters, attics and pinnacles: not a block")
+                self.assertLess(len(T), bld.MAX_MESH_VERTS // 6)
+                gold = P[T[(C[T[:, 0], :3] == landmarks.PKIN_GOLD[:3]).all(1)]].reshape(-1, 3)
+                self.assertGreater(gold[:, 2].min(), 12.0 + landmarks.PKIN_SPIRE_Z0 - 0.1, "the spire gilded")
+                self.assertTrue((C[:, :3] == landmarks.PKIN_COLOUR[:3]).any(), "its ceramic facade")
+
+    def test_stepped_tower_its_dials_and_far_version(self):
+        ring, v = self.ring()
+        spec = bld.landmark_spec(ring, "pkin")
+        P = mesh(spec)[0]
+        axis = np.array((30.0, -20.0)) + v * landmarks.PKIN_AXIS_OFF
+        r = np.hypot(P[:, 0] - axis[0], P[:, 1] - axis[1])
+        for z0, z1, at_most in ((74.0, 113.9, 31.5), (121.0, 141.0, 26.0), (158.0, 168.0, 14.0), (190.0, 204.0, 9.0),
+                                (207.0, 237.0, 2.5)):
+            with self.subTest(z=z0):
+                self.assertLess(r[(P[:, 2] > z0) & (P[:, 2] < z1)].max(), at_most, "it steps in as it rises")
+        m = bld.Mesh()
+        landmarks.build(m, spec, 0.0, (0, landmarks.PKIN_COLOUR), False, {"dial": (2, landmarks.PKIN_DIAL)})
+        P2, _UV, T2, M2, _C = m.arrays()
+        dz = P2[T2[M2 == 2]].reshape(-1, 3)[:, 2]
+        self.assertGreater(len(dz), 0, "its four dials in their own material (lit at night)")
+        self.assertTrue(((dz > landmarks.PKIN_UPPER_Z) & (dz < landmarks.PKIN_CLOCK_Z)).all(), "on the clock stage")
+        self.assertEqual(landmarks.material("pkin"), "floodlit")
+        lite = mesh(spec, lite=True)
+        self.assertLess(len(lite[2]), len(mesh(spec)[2]) / 3, "far away: its blocks alone")
+        self.assertAlmostEqual(lite[0][:, 2].max(), 237.0, delta=0.5)
+        col = mesh(spec, collision=True)[0]
+        self.assertGreater(col[:, 2].max(), landmarks.PKIN_CLOCK_Z, "the tower collides to its crown")
+        self.assertAlmostEqual(np.sort(col[:, 2])[len(col) // 4], 18.0, delta=0.5, msg="the podium's roof driven on")
+
+
 class TileTest(unittest.TestCase):
     def test_drawn_instead_of_its_parts(self):
         """The map's Tour Eiffel (OSM way 5013364) and its parts: one landmark Spec, the parts left out; the building

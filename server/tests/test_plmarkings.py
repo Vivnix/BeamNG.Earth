@@ -185,12 +185,15 @@ class RoundaboutEntryTest(unittest.TestCase):
 # link of Al. Armii Ludowej (a road end of two, no junction); its stop sign 9 m before that
 STREET = [one_way("m", "residential", ((0.0, 100.0), (0.0, 0.0)), 5.0),
           one_way("k", "secondary", ((0.0, 0.0), (-22.7, -5.0)), 22.7)]
+# the same street running on into a street of its own width
+RUN_ON = [STREET[0], one_way("k", "residential", ((0.0, 0.0), (-22.7, -5.0)), 5.0)]
 
 
 class SignNodeTest(unittest.TestCase):
-    """A stop or give-way sign no junction of three arms has: its P-12 / P-13 where it stands (4.2.3, 4.2.4)."""
+    """A stop or give-way sign no junction of three arms has: its P-12 / P-13 where it stands (4.2.3, 4.2.4), not
+    inside a wider road's end."""
     def test_p12_at_the_stop_sign(self):
-        walks, marks, _, cuts = paint(nodes([(0.3, 9.0, 1.0)]), rs=STREET)
+        walks, marks, _, cuts = paint(nodes([(0.3, 9.0, 1.0)]), rs=RUN_ON)
         (line,) = walks
         self.assertIs(line["stop"], True)
         self.assertAlmostEqual(line["a"][1], 9.0, msg="on the sign's node")
@@ -199,17 +202,40 @@ class SignNodeTest(unittest.TestCase):
         self.assertEqual(list(cuts), ["m"])
         self.assertAlmostEqual(cuts["m"][0][2], 9.0)
 
+    def test_p12_before_the_wider_roads_end(self):
+        # (Mokotowska: its sign 9 m from the node, inside the 22.7 m link's round end; the P-12 lay on the link)
+        walks, _, _, cuts = paint(nodes([(0.3, 9.0, 1.0)]), rs=STREET)
+        (line,) = walks
+        self.assertAlmostEqual(line["a"][1] - line["w"] / 2, 22.7 / 2, msg="its near side on the link's edge")
+        self.assertAlmostEqual(line["a"][1], line["b"][1], msg="across the street")
+        self.assertAlmostEqual(abs(line["a"][0] - line["b"][0]), 4.4, msg="across the one-way's lanes")
+        self.assertAlmostEqual(cuts["m"][0][2], 22.7 / 2 + plmarkings.P12_EDGE_M)
+
+    def test_a_sign_further_up_stays_where_it_stands(self):
+        walks, _, _, _ = paint(nodes([(0.3, 15.0, 1.0)]), rs=STREET)
+        (line,) = walks
+        self.assertAlmostEqual(line["a"][1], 15.0)
+
     def test_moved_back_clear_of_a_crossing(self):
         walks, _, _, _ = paint(nodes([(0.3, 9.0, 1.0)], [(0.0, 10.0, secrossings.M15)]), rs=STREET)   # (P-10: 8-12)
         line = next(w for w in walks if w.get("stop"))
         self.assertAlmostEqual(line["a"][1] - line["w"] / 2, 14.0, msg="2.0 m past the zebra (4.1)")
 
+    def test_off_the_wider_road_then_clear_of_a_crossing(self):
+        walks, _, _, _ = paint(nodes([(0.3, 9.0, 1.0)], [(0.0, 13.0, secrossings.M15)]), rs=STREET)  # (P-10: 11-15)
+        line = next(w for w in walks if w.get("stop"))
+        self.assertAlmostEqual(line["a"][1] - line["w"] / 2, 17.0, msg="2.0 m past the zebra (4.1)")
+
     def test_p13_at_the_give_way_sign(self):
-        walks, teeth, _, cuts = paint(nodes([(0.3, 9.0, 0.0)]), rs=STREET)
+        walks, teeth, _, cuts = paint(nodes([(0.3, 9.0, 0.0)]), rs=RUN_ON)
         self.assertEqual(walks, [])
         self.assertTrue(teeth and all(t.shape == (3, 3) for t in teeth))
         self.assertAlmostEqual(float(np.concatenate(teeth)[:, 1].min()), 9.0, msg="the bases on the node")
         self.assertAlmostEqual(cuts["m"][0][2], 9.0 + plmarkings.P13_H)
+
+    def test_p13_before_the_wider_roads_end(self):
+        _, teeth, _, _ = paint(nodes([(0.3, 9.0, 0.0)]), rs=STREET)
+        self.assertAlmostEqual(float(np.concatenate(teeth)[:, 1].min()), 22.7 / 2, msg="the bases on the link's edge")
 
     def test_a_junctions_sign_is_not_taken_twice(self):
         # (the side road of TEE split 20 m up: its stop sign 10 m up is the T's, not the road end's at y = 20)

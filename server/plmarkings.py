@@ -23,8 +23,8 @@ crossing road's edge; the regulation gives none). All three go past a crossing o
 before it, or at signals past any, at least 2.0 m from it (4.1: transverse marks at least 2.0 m apart; 7.6.2.4: P-14
 at least 2.0 m before P-10), and the road's lines end at them. The map's own stop lines (road_marking=stop_line) win
 for P-12 and P-14, as in Sweden. A stop or give-way sign on a road coming in to a road end that is no junction of
-three (a street running on into a link, a level crossing) has its P-12 / P-13 where the sign stands, at least 2.0 m
-clear of crossings (_sign_nodes; 4.2.3, 7.6.2.2).
+three (a street running on into a link, a level crossing) has its P-12 / P-13 where the sign stands, but no nearer
+the road end than a wider road's edge there, at least 2.0 m clear of crossings (_sign_nodes; 4.2.3, 7.6.2.2).
 
 The crossings are the map's crossing nodes (secrossings.place, Sweden's reading of their tags: a crossing with no word
 on its paint is painted, and a signal's crossing too, as in Poland), P-10 a zebra of 0.50 m stripes 0.50 m apart
@@ -258,7 +258,9 @@ def _sign_nodes(junctions, centreline, ring, priority, free, crosswalks):
     """arms' NODE lines: the stop and give-way signs (priority rows where free) on a paved road coming in to a road
     end that is no junction of three (Mokotowska, Warsaw: its stop sign 9 m before it runs on into Al. Armii Ludowej's
     link), each on the arm within furniture.MAPPED_ARM_M whose centreline it is nearest, P-12 / P-13 where it stands,
-    moved back clear of the crossings."""
+    but not inside a wider road's end (the line's near side no nearer the node than half that road's width, as at a
+    junction: its paint ends round there, surface.photo_roads, and Mokotowska's sign stands inside the 22.7 m link's:
+    its P-12 lay on the link, short of its width and off to one side), moved back clear of the crossings."""
     best = {}
     for js in junctions.values():
         if len(js) >= 3:
@@ -266,6 +268,7 @@ def _sign_nodes(junctions, centreline, ring, priority, free, crosswalks):
         for a in js:
             if a[1].kind != "paved" or furniture._outbound(a) or a[0] in ring or len(a) < 6:
                 continue
+            wide = max([b[1].width / 2 for b in js if b is not a and b[1].width > a[1].width], default=0.0)
             line = None
             for r in np.flatnonzero(free):
                 if float(dnp.hypot(priority[r, 0] - a[3][0], priority[r, 1] - a[3][1])) > furniture.MAPPED_ARM_M + \
@@ -275,18 +278,18 @@ def _sign_nodes(junctions, centreline, ring, priority, free, crosswalks):
                 s, off = _station(line, priority[r, :2])
                 if 0.0 < s <= min(furniture.MAPPED_ARM_M, a[5]) and off <= a[1].width / 2 + 1.0 and \
                         (r not in best or (off, s) < best[r][:2]):
-                    best[r] = (off, s, a, line)
+                    best[r] = (off, s, a, line, wide)
     out, taken = [], set()
     for r in sorted(best, key=lambda r: best[r][1]):
-        _off, s, a, line = best[r]
+        _off, s, a, line, wide = best[r]
         if (a[0], a[4]) in taken:
             continue                    # (one line an arm: the sign nearest its end)
         taken.add((a[0], a[4]))
         if priority[r, 2]:
-            at = _clear_of(line, a[1], crosswalks, s, P12_W / 2, P12_W / 2)
+            at = _clear_of(line, a[1], crosswalks, max(s, wide + P12_EDGE_M) if wide else s, P12_W / 2, P12_W / 2)
             out.append((a[0], a[1], line, at - P12_EDGE_M, P12, NODE))
         else:
-            at = _clear_of(line, a[1], crosswalks, s, 0.0, P13_H)
+            at = _clear_of(line, a[1], crosswalks, max(s, wide + P13_EDGE_M) if wide else s, 0.0, P13_H)
             out.append((a[0], a[1], line, at - P13_EDGE_M, P13, NODE))
     return out
 

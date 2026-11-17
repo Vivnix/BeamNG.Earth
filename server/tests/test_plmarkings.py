@@ -60,8 +60,8 @@ class P12Test(unittest.TestCase):
     def test_two_metres_before_a_crossing(self):
         walks, _, _, cuts = paint(nodes([(0.5, 20.0, 1.0)], [(0.0, 8.0, secrossings.M15)]))
         line = next(w for w in walks if w.get("stop"))
-        self.assertAlmostEqual(line["a"][1], 12.0, msg="P-10 to y = 10.0, 2.0 m on (4.1)")
-        self.assertAlmostEqual(cuts["n"][0][2], 12.0)
+        self.assertAlmostEqual(line["a"][1] - line["w"] / 2, 12.0, msg="P-10 to y = 10.0, its near side 2.0 m on (4.1)")
+        self.assertAlmostEqual(cuts["n"][0][2], 12.25)
 
     def test_the_maps_own_stop_line(self):
         walks, _, _, _ = paint(nodes([(0.5, 10.0, 1.0)], stop_lines=[(-1.5, 9.0)]))
@@ -126,8 +126,8 @@ class P14Test(unittest.TestCase):
     def test_two_metres_before_any_crossing(self):
         _, rects, _, cuts = paint(nodes([], [(0.3, 15.0, secrossings.M15)]), signals=np.array([[0.0, 0.0]]))
         side = [q for q in rects if q[:, 1].min() > 4.0]
-        self.assertAlmostEqual(float(np.concatenate(side)[:, 1].mean()), 19.0, msg="P-10 to y = 17.0, 2.0 m on")
-        self.assertAlmostEqual(cuts["n"][0][2], 19.0)
+        self.assertAlmostEqual(float(np.concatenate(side)[:, 1].min()), 19.0, msg="P-10 to y = 17.0, 2.0 m on")
+        self.assertAlmostEqual(cuts["n"][0][2], 19.25)
 
 
 class NothingMappedTest(unittest.TestCase):
@@ -179,6 +179,132 @@ class P10Test(unittest.TestCase):
     def test_sweden_keeps_its_own(self):
         walks, _, _ = secrossings.place(TEE, nodes([], [(50.0, 1.0, secrossings.M15)]))
         self.assertEqual(walks[0]["w"], 3.0)
+
+
+M15, M16 = secrossings.M15, secrossings.M16
+
+
+def cycle(crossings, bikes=(), bike_only=()):
+    found = nodes([], crossings)
+    found.update(bikes=list(bikes), bike_only=list(bike_only))
+    return found
+
+
+def bands(walks):
+    """(zebras, P-11's unpainted bands) as [(x from, x to)] along the road e of TEE (along x, its kerbs at y = +-4)."""
+    def span(cw):
+        x = float(cw["a"][0])
+        return round(x - cw["w"] / 2, 6), round(x + cw["w"] / 2, 6)
+    return ([span(cw) for cw in walks if cw.get("paint", True) and not cw.get("stop")],
+            [span(cw) for cw in walks if cw.get("paint", True) is False])
+
+
+def rows(marks):
+    """The x of the rows of squares (their middles), each row's squares from kerb to kerb."""
+    return sorted({round(float(q[:, 0].mean()), 6) for q in marks})
+
+
+class P11Test(unittest.TestCase):
+    """P-11, the cycle crossing (4.2.2, rys. 4.2.2.1): two rows of 0.50 m squares 0.50 m apart, their outer edges 3.0 m
+    apart (two-way), at least 0.5 m from the P-10 beside it; how Poland maps it (Marszałkowska x Świętokrzyska,
+    Warsaw: a bicycle=yes node with no crossing:markings on the cycleway beside the pedestrian crossing's node; it was
+    a second zebra on every arm)."""
+    def test_bicycle_node_beside_a_pedestrian_one_is_p11_not_a_second_zebra(self):
+        walks, marks, ramps, _ = paint(cycle([(50.0, 1.0, M15), (56.0, 1.0, M15)], bikes=[(56.0, 1.0)]))
+        zebras, cyc = bands(walks)
+        self.assertEqual(zebras, [(48.0, 52.0)], "one P-10, on the pedestrian crossing's node")
+        self.assertEqual(rows(marks), [54.75, 57.25], "P-11 on its node, rows' outer edges 3.0 m apart")
+        self.assertEqual(cyc, [(52.0, 57.5)], "the road's lines stop at P-11 and not between it and P-10")
+        for q in marks:
+            self.assertAlmostEqual(float(np.ptp(q[:, 0])), 0.5)
+            self.assertAlmostEqual(float(np.ptp(q[:, 1])), 0.5)
+        ys = sorted(float(q[:, 1].mean()) for q in marks if abs(q[:, 0].mean() - 54.75) < 0.01)
+        self.assertEqual(len(ys), 8, "kerb to kerb, 0.50 m apart")
+        np.testing.assert_allclose(np.diff(ys), 1.0)
+        self.assertLessEqual(4.0 - (ys[-1] + 0.25), 0.5, "the first square at most 0.5 m from the kerb (rys. 4.2.2.1)")
+        self.assertEqual(len(ramps[("e", 1)]), 2, "each its lowered kerbs")
+
+    def test_pair_closer_than_one_crossing_keeps_both_half_a_metre_apart(self):
+        # (3.7 m apart, as Marszałkowska's service road: within ONE_CROSSING_M, the cycle crossing was dropped)
+        walks, marks, _, _ = paint(cycle([(50.0, 1.0, M15), (53.7, 1.0, M15)], bikes=[(53.7, 1.0)]))
+        zebras, cyc = bands(walks)
+        self.assertEqual(zebras, [(48.0, 52.0)])
+        self.assertEqual(rows(marks), [52.75, 55.25], "moved off its node: 0.5 m from P-10 (4.2.2)")
+        self.assertEqual(cyc, [(52.0, 55.5)])
+
+    def test_dots_beside_a_zebra_the_same(self):
+        walks, marks, _, _ = paint(cycle([(56.0, 1.0, M16), (50.0, 1.0, M15)]))
+        self.assertEqual(bands(walks), ([(48.0, 52.0)], [(52.0, 57.5)]))
+        self.assertEqual(rows(marks), [54.75, 57.25])
+
+    def test_on_the_far_side_too(self):
+        walks, marks, _, _ = paint(cycle([(44.0, 1.0, M15), (50.0, 1.0, M15)], bikes=[(44.0, 1.0)]))
+        self.assertEqual(bands(walks), ([(48.0, 52.0)], [(42.5, 48.0)]))
+        self.assertEqual(rows(marks), [42.75, 45.25])
+
+    def test_bicycle_node_alone_is_as_its_tags_say(self):
+        walks, marks, _, _ = paint(cycle([(56.0, 1.0, M15)], bikes=[(56.0, 1.0)]))
+        self.assertEqual(bands(walks), ([(54.0, 58.0)], []), "a shared crossing, maybe: its zebra")
+        self.assertEqual(marks, [])
+
+    def test_foot_no_is_p11_alone(self):
+        walks, marks, _, _ = paint(cycle([(56.0, 1.0, M15)], bikes=[(56.0, 1.0)], bike_only=[(56.0, 1.0)]))
+        self.assertEqual(bands(walks), ([], [(54.5, 57.5)]))
+        self.assertEqual(rows(marks), [54.75, 57.25])
+
+    def test_two_bicycle_nodes_are_not_each_others_pedestrians(self):
+        walks, _, _, _ = paint(cycle([(50.0, 1.0, M15), (60.0, 1.0, M15)], bikes=[(50.0, 1.0), (60.0, 1.0)]))
+        self.assertEqual(len(bands(walks)[0]), 2)
+
+    def test_zebra_and_dots_on_one_node_are_joined(self):
+        # rys. 4.2.2.3 (Dz.U. 2026 poz. 132): P-10's stripes are P-11's inner line; its one row 3.0 m from their far
+        # edge 0.5 m into the zebra
+        walks, marks, _, _ = paint(cycle([(50.0, 1.0, M15 | M16)]))
+        zebras, cyc = bands(walks)
+        self.assertEqual(zebras, [(46.75, 50.75)])
+        self.assertEqual(cyc, [(50.75, 53.25)])
+        self.assertEqual(rows(marks), [53.0])
+        self.assertAlmostEqual(53.25 - (50.75 - 0.5), plmarkings.P11_L)
+
+    def test_p14_two_metres_before_the_outer_band(self):
+        found = cycle([(0.3, 8.0, M15), (0.3, 14.0, M15)], bikes=[(0.3, 14.0)])
+        walks, rects, _, cuts = paint(found, signals=np.array([[0.0, 0.0]]))
+        side = [q for q in rects if q[:, 1].min() > 4.0 and np.ptp(q[:, 0]) > 0.6]      # (not P-11's squares)
+        self.assertEqual(len(side), 2)
+        self.assertAlmostEqual(float(np.concatenate(side)[:, 1].min()), 17.5, msg="P-11 to y = 15.5, 2.0 m on (4.2.2)")
+        self.assertAlmostEqual(cuts["n"][0][2], 17.75)
+
+    def test_sweden_reads_the_nodes_as_before(self):
+        found = cycle([(50.0, 1.0, M15), (56.0, 1.0, M15)], bikes=[(56.0, 1.0)])
+        walks, squares, _ = secrossings.place(TEE, found)
+        self.assertEqual([cw["w"] for cw in walks], [3.0, 3.0])
+        self.assertEqual(squares, [])
+
+    def test_the_tags_poland_maps(self):
+        bike = secrossings.bike_crossing
+        self.assertTrue(bike({"highway": "crossing", "bicycle": "yes", "crossing": "traffic_signals"}))
+        self.assertTrue(bike({"bicycle": "designated", "crossing": "uncontrolled", "crossing:markings": "yes"}))
+        self.assertFalse(bike({"bicycle": "yes", "crossing:markings": "dots"}), "dots: M16 already")
+        self.assertFalse(bike({"bicycle": "yes", "crossing:markings": "zebra"}), "a zebra said")
+        self.assertFalse(bike({"bicycle": "yes", "crossing": "unmarked"}))
+        self.assertFalse(bike({"crossing": "traffic_signals", "crossing_ref": "zebra"}))
+        import test_secrossings as ts
+        got = secrossings.nodes(ts.Frame(), [ts.Infra([
+            ("crossing", (1.0, 2.0), {"crossing": "traffic_signals", "crossing_ref": "zebra"}),
+            ("crossing", (1.5, 2.0), {"bicycle": "yes", "crossing": "traffic_signals"}),
+            ("crossing", (3.0, 2.0), {"bicycle": "yes", "foot": "no", "crossing": "traffic_signals"}),
+            ("crossing", (4.0, 2.0), {"bicycle": "yes", "crossing": "traffic_signals", "crossing:markings": "dots"})])])
+        self.assertEqual(got["bikes"], [(15.0, 20.0), (30.0, 20.0)])
+        self.assertEqual(got["bike_only"], [(30.0, 20.0)])
+
+    def test_through_the_tile(self):
+        found = cycle([(60.0, 2.0, M15), (66.0, 2.0, M15)], bikes=[(66.0, 2.0)])
+        ch = TileTest.tile(None, found)
+        self.assertEqual(len([c for c in ch if c["m"] == "crossing_white"]), 1, "one zebra, not two")
+        sq = [c for c in ch if c.get("poly") and c["m"] == "line_white" and len(c["poly"]) == 4]
+        xs = sorted({round(float(np.mean(np.array(c["poly"])[:, 0])), 2) for c in sq})
+        self.assertEqual(xs, [64.75, 67.25], "P-11's two rows, kerb to kerb")
+        self.assertEqual(len(sq) % 2, 0)
 
 
 class TileTest(unittest.TestCase):

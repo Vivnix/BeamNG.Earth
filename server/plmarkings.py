@@ -22,7 +22,15 @@ The crossings are the map's crossing nodes (secrossings.place, Sweden's reading 
 on its paint is painted, and a signal's crossing too, as in Poland), P-10 a zebra of 0.50 m stripes 0.50 m apart
 (secrossings.M15_LOOK), 4.0 m along the road (4.2.1: 4.0 m by default, at least 2.5 m in towns), kerb to kerb (4.2.1
 wants the outer stripes at most 0.5 m from the edges: the texture's repeat from the kerb, its 0.50 m gaps no wider).
-A cycle crossing (crossing:markings=dots) is place's two rows of 0.50 m squares, as P-11's. The kerb ramps are place's.
+P-11, the cycle crossing (4.2.2, rys. 4.2.2.1), is two rows of 0.50 m squares 0.50 m apart (place's), their outer
+edges 3.0 m apart (4.2.2: at least 1.8 m one way, 3.0 m both; most are both ways). Poland maps it as a node of its own
+on the cycleway beside the pedestrian crossing's, often with no crossing:markings (secrossings.bike_crossing; read as
+paint unsaid, it was a second zebra beside the P-10 on each arm of Marszałkowska x Świętokrzyska, Warsaw): such a node
+is P-11 when foot=no or a pedestrian crossing's node is beside it on the road; alone it may be a shared crossing, and
+is painted as its tags say. P-11 stands at least 0.5 m from the P-10 beside it (4.2.2; rys. 4.2.2.2 b), the road's
+lines stopping at both and not in between; one node of both (crossing:markings=zebra;dots) is the two joined on one
+side (rys. 4.2.2.3, as Dz.U. 2026 poz. 132 has it). The 2.0 m to a crossing are to the transverse line's near side,
+the crossing where it is on the arm (markings' exact). The kerb ramps are place's.
 
 The AI is as before: the paint reads the map's signs, the AI's priority does not (junction_controls reads them for the
 Nordic countries only). Pure numpy.
@@ -40,6 +48,7 @@ P13_BASE, P13_H, P13_GAP = 0.50, 0.70, 0.25     # 4.2.4: triangles on a 0.50 m b
 P13_EDGE_M = 0.0                # their bases on the edge of the priority road
 P14_DASH, P14_DEPTH, P14_GAP = 0.75, 0.50, 0.25  # 4.2.5: rectangles 0.75 m along the line, 0.50 m deep, 0.25 m apart
 P10_L = 4.0                     # 4.2.1: the crossing's width along the road, by default (P-10's stripe length)
+P11_L = 3.0                     # 4.2.2: P-11's width, its rows' outer edges apart: at least 3.0 m both ways (1.8 m one)
 CROSSWALK_M = 2.0               # 4.1, 7.6.2.4: m between a transverse line and a crossing
 
 
@@ -82,25 +91,27 @@ def p13(arms_, crosswalks, left_hand=False):
     roundabouts.entry_marks' when the map's nodes are not read)."""
     cuts = {}
     teeth, _gone = markings.give_way_lines(arms_, crosswalks, left_hand, P13_BASE, P13_H, P13_GAP, kerb=P13_EDGE_M,
-                                           crosswalk_m=CROSSWALK_M, cuts=cuts)
+                                           crosswalk_m=CROSSWALK_M, cuts=cuts, exact=True)
     return teeth, cuts
 
 
 def paint(roads, nodes, signals=None, country="PL", left_hand=False, rings=True):
     """(crosswalks [{"a", "b", "w"[, "paint": False | "stop": True]}], mark polygons [(k, 3)], kerb ramps
     {(fid, side): [...]}, line cuts {fid: [...]}) of a road tile's roads (roads.build_tile's) and the map's nodes
-    (secrossings.nodes'): the P-10 crossings and the P-12 lines (crosswalks, the lines "stop"), P-13's triangles,
-    P-14's rectangles and the cycle crossings' squares (mark polygons), the lowered kerbs at every crossing, and where
-    the roads' lines end at a transverse line."""
+    (secrossings.nodes'): the P-10 crossings, P-11's bands (unpainted) and the P-12 lines (crosswalks, the lines
+    "stop"), P-13's triangles, P-14's rectangles and P-11's squares (mark polygons), the lowered kerbs at every
+    crossing, and where the roads' lines end at a transverse line."""
     # a bare highway=crossing on a service road (a car park's or a drive's exit) is not painted: in Poland P-10 is only
     # where it is marked (Dz.U. 2019 poz. 2311 zał. 2 pkt 4.2.1), and those usually have no zebra; its kerbs stay
-    crosswalks, marks, ramps = secrossings.place(roads, nodes, zebra_l=P10_L, bare_off=("service",))
+    crosswalks, marks, ramps = secrossings.place(roads, nodes, zebra_l=P10_L, bare_off=("service",), cycle_l=P11_L)
     by = arms(roads, signals, country, nodes["priority"], rings)
     mapped = nodes["stop_lines"]
     stops, cuts = markings.stop_lines([a[:4] + (furniture.G_STOP,) for a in by if a[4] == P12], crosswalks, mapped,
-                                      left_hand, P12_W, kerb=P12_EDGE_M, crosswalk_m=CROSSWALK_M)
+                                      left_hand, P12_W, kerb=P12_EDGE_M, crosswalk_m=CROSSWALK_M,
+                                      exact=True)
     rects, more = markings.wait_lines([a[:4] for a in by if a[4] == P14], crosswalks, left_hand, P14_DASH, P14_GAP,
-                                      P14_DEPTH, what=furniture.G_SIGNAL, mapped=mapped, crosswalk_m=CROSSWALK_M)
+                                      P14_DEPTH, what=furniture.G_SIGNAL, mapped=mapped, crosswalk_m=CROSSWALK_M,
+                                      exact=True)
     teeth, most = p13([a[:4] for a in by if a[4] == P13], crosswalks, left_hand)
     for got in (more, most):
         for fid, c in got.items():

@@ -67,6 +67,19 @@ def paint(tags):
     return 0 if tags.get("crossing") in UNPAINTED else M15
 
 
+BIKES = ("yes", "designated")
+
+
+def bike_crossing(tags):
+    """Whether a crossing node's tags say bicycles cross there and nothing of its paint but that it has some
+    (crossing:markings absent or yes). Poland maps its cycle crossing as a node of its own, on the cycleway beside the
+    pedestrian crossing's node: of the bicycle=yes|designated crossing nodes on a highway=cycleway with a pedestrian
+    crossing's node within 9 m (Warsaw, OpenStreetMap 2026-11-17), 1225 say crossing:markings=dots, 686 nothing of it.
+    The tags alone do not tell a cycle crossing from a shared one: place's cycle_l decides by the node's neighbour."""
+    return ((str(tags.get("bicycle", "")).lower() in BIKES or tags.get("cycleway") == "crossing")
+            and str(tags.get("crossing:markings", "yes")).lower() == "yes" and tags.get("crossing") not in UNPAINTED)
+
+
 DE_MARKED = ("zebra", "marked", "uncontrolled")     # crossing=: a marked crossing without signals
 
 
@@ -90,7 +103,9 @@ def de_paint(tags):
 
 
 def nodes(frame, infra_list):
-    """{"crossings": [(x, y, paint)], "zebras": [(x, y)] of those painted M15 and no signal's (sesigns' B3),
+    """{"crossings": [(x, y, paint)], "bare": [(x, y)] of those with no word on their paint, "bikes": [(x, y)] of
+    those bike_crossing says ("bike_only": [(x, y)] of those also foot=no), "zebras": [(x, y)] of those painted M15 and
+    no signal's (sesigns' B3),
     "de_crossings": [(x, y, de_paint)] Germany's reading of the same crossings, M15 none within SIGNALS_NEAR_M of a
     mapped signal (designs.junction_paint), "stop_lines": (n, 2) xy of the mapped stop lines (road_marking=stop_line on
     a signal or stop node), "priority": (n, 3) x, y, 1 at a stop sign and 0 at a give-way sign} of infrastructure
@@ -128,11 +143,16 @@ def nodes(frame, infra_list):
         e, n, _ = frame.geodetic_to_enu(ll[:, 1], ll[:, 0], 0.0)
         xy = np.column_stack([np.asarray(e), np.asarray(n)])
     crossings, lines, priority, zebras, signals, de, refuges, bare = [], [], [], [], [], [], [], []
+    bikes, bike_only = [], []
     for (cls, _, tag), p in zip(found, xy if found else ()):
         if cls == "crossing":
             crossings.append((float(p[0]), float(p[1]), paint(tag)))
             if "crossing" not in tag and "crossing:markings" not in tag:
                 bare.append((float(p[0]), float(p[1])))     # (no word on its paint: place's bare_off asks)
+            if bike_crossing(tag):
+                bikes.append((float(p[0]), float(p[1])))    # (place's cycle_l asks: Poland's P-11)
+                if str(tag.get("foot", "")).lower() == "no":
+                    bike_only.append((float(p[0]), float(p[1])))
             de.append((float(p[0]), float(p[1]), de_paint(tag)))
             if str(tag.get("crossing:island", "")).lower() == "yes":      # (a refuge in the road: a splitter island, plan 038)
                 refuges.append((float(p[0]), float(p[1])))
@@ -149,7 +169,8 @@ def nodes(frame, infra_list):
         return any(math.hypot(z[0] - q[0], z[1] - q[1]) < SIGNALS_NEAR_M for q in signals)
     zebras = [z for z in zebras if not lit(z)]
     de = [(x, y, 0 if w and lit((x, y)) else w) for x, y, w in de]
-    return {"crossings": crossings, "bare": bare, "zebras": zebras, "de_crossings": de, "islands": refuges,
+    return {"crossings": crossings, "bare": bare, "bikes": bikes, "bike_only": bike_only, "zebras": zebras,
+            "de_crossings": de, "islands": refuges,
             "stop_lines": np.array(lines, np.float64).reshape(-1, 2),
             "priority": np.array(priority, np.float64).reshape(-1, 3)}
 
@@ -176,7 +197,7 @@ def _squares(mid, u, n, half, z):
     return out
 
 
-def place(roads, found, on=None, zebra_l=None, bare_off=()):
+def place(roads, found, on=None, zebra_l=None, bare_off=(), cycle_l=None):
     """(crosswalks [{"a", "b", "w"[, "paint": False]}], squares [(4, 3)], ramps {(fid, side): [(point, u, t0, t1)]}) of the
     crossing nodes in found (nodes) on the paved roads in roads [(fid, spec, centreline (k, 3), lon)]: square to the road
     from kerb to kerb, a crosswalk without paint standing for M16's band so the lines stop at it too. Crossing and cycle
@@ -185,7 +206,11 @@ def place(roads, found, on=None, zebra_l=None, bare_off=()):
     given, each crosswalk's road (fid, spec) appended to it in the crosswalks' order (Germany's: designs.junction_paint
     asks where a Fußgängerüberweg may be). zebra_l: m along the road of every zebra (None: Sweden's, M15_L and
     M15_FAST_L above M15_FAST_KMH; Poland's P-10: plmarkings). bare_off: road classes on which a crossing with no
-    word on its paint (found["bare"], nodes) is not painted, its kerbs still lowered (default: none, Sweden's)."""
+    word on its paint (found["bare"], nodes) is not painted, its kerbs still lowered (default: none, Sweden's).
+    cycle_l: m from the outer edge of a cycle crossing's one row of squares to the other's (Poland's P-11: plmarkings;
+    None: Sweden's M16 above, the nodes read as their paint says). Given, a crossing node bike_crossing says
+    (found["bikes"]) is the cycle crossing (M16) when foot=no or beside a pedestrian crossing's node on its road
+    (_pl_cycles), the two each kept (ONE_CROSSING_M only between two of a kind), and laid out as _pl_band."""
     lines = [(fid, spec, np.asarray(pts, np.float64)) for fid, spec, pts, _ in roads
              if spec.kind in ("paved", "cobble") and spec.cls != "motorway" and len(pts) >= 2]
     walks, squares, ramps, taken = [], [], {}, []
@@ -198,6 +223,7 @@ def place(roads, found, on=None, zebra_l=None, bare_off=()):
     l2 = np.maximum((d * d).sum(1), 1e-9)
     meet = np.array([arms[0][3][:2] for arms in furniture._arms(roads).values() if len(arms) >= 3]).reshape(-1, 2)
     bare = set(found.get("bare", ())) if bare_off else ()
+    hits = []                           # [x, y, what, segment, fid, spec, point on the road, t on the segment]
     for x, y, what in found["crossings"]:
         t =np.clip(((np.array([x, y]) - a[:, :2]) * d).sum(1) / l2, 0.0, 1.0)
         q = a[:, :2] + d * t[:, None]
@@ -211,16 +237,36 @@ def place(roads, found, on=None, zebra_l=None, bare_off=()):
         c = q[i]
         if len(meet) and dnp.hypot(*(meet - c).T).min() < ON_JUNCTION_M:
             continue
-        if any(f == fid and dnp.hypot(*(c - e)) < ONE_CROSSING_M for f, e in taken):
+        hits.append([x, y, what, i, fid, spec, c, t[i]])
+    if cycle_l is not None:
+        _pl_cycles(hits, found)
+    kept = []
+    for h in hits:
+        fid, c, what = h[4], h[6], h[2]
+        if any(f == fid and (cycle_l is None or w == what) and dnp.hypot(*(c - e)) < ONE_CROSSING_M
+               for f, e, w in taken):
             continue
-        taken.append((fid, c))
+        taken.append((fid, c, what))
+        kept.append(h)
+    for x, y, what, i, fid, spec, c, t in kept:
         u = d[i] / float(np.sqrt(l2[i]))
         n = np.array([-u[1], u[0]])
-        z = float(a[i, 2] + t[i] * (b[i, 2] - a[i, 2]))
+        z = float(a[i, 2] + t * (b[i, 2] - a[i, 2]))
         half = spec.width / 2
         for side in (1, -1):
             ramps.setdefault((fid, side), []).append((c.copy(), u, -M15_L / 2, M15_L / 2))
         long_ = zebra_l if zebra_l is not None else M15_FAST_L if (spec.kmh or 0.0) > M15_FAST_KMH else M15_L
+        if cycle_l is not None:
+            bands, rows = _pl_band(what, c, u, fid, long_, cycle_l, kept)
+            for at, w, painted in bands:
+                m = c + u * at
+                walks.append(dict({"a": np.r_[m + n * half, z], "b": np.r_[m - n * half, z], "w": w},
+                                  **({} if painted else {"paint": False})))
+                if on is not None:
+                    on.append((fid, spec))
+            for at in rows:
+                squares += _squares(c + u * at, u, n, half, z)
+            continue
         band = M16_RIDE + 2 * M16_SIDE              # M16's: from the outer edge of one row to the other's
         at_m15 = -band / 2 if what == M15 | M16 else 0.0
         at_m16 = long_ / 2 if what == M15 | M16 else 0.0
@@ -237,3 +283,57 @@ def place(roads, found, on=None, zebra_l=None, bare_off=()):
             squares += _squares(m + u * (band - M16_SIDE) / 2, u, n, half, z)
             squares += _squares(m - u * (band - M16_SIDE) / 2, u, n, half, z)
     return walks, squares, ramps
+
+
+# Poland's cycle crossings (place's cycle_l), by Dz.U. 2019 poz. 2311 zał. 2 pkt 4.2.2
+PAIR_M = 10.0                   # m along a road within which a bicycle crossing node is the cycle crossing beside a
+                                # pedestrian crossing's node (Warsaw's pairs: 3.7 to 9 m apart)
+P11_P10_GAP = 0.5               # 4.2.2: other markings at least 2.0 m from P-11 but P-10, "nie mniejszej niż 0,5 m"
+                                # (rys. 4.2.2.2 b: P-10 beside P-11 at a junction, a little gap between)
+
+
+def _pl_cycles(hits, found):
+    """hits (place's) with a crossing node bike_crossing says read as Poland's cycle crossing (M16) where it is one:
+    foot=no, or a pedestrian crossing's node (no bicycles said, painted) within PAIR_M on its road, as Poland maps the
+    cycle crossing beside the pedestrian one. Others as their paint says (alone: a shared crossing, or one whose
+    footway is not mapped; the nodes do not tell)."""
+    bikes, only = set(found.get("bikes", ())), set(found.get("bike_only", ()))
+    for h in hits:
+        if (h[0], h[1]) not in bikes or h[2] != M15:
+            continue
+        if (h[0], h[1]) in only or any(g is not h and g[4] == h[4] and (g[0], g[1]) not in bikes and g[2] & M15
+                                       and dnp.hypot(*(g[6] - h[6])) < PAIR_M for g in hits):
+            h[2] = M16
+
+
+def _pl_band(what, c, u, fid, long_, s, kept):
+    """([(m along u from c, m wide, painted)], [m along u of a row of squares]) of Poland's crossing at c (a kept hit's,
+    place): P-10 a zebra long_ wide on its node (4.2.1); P-11 (4.2.2, rys. 4.2.2.1) two rows of 0.50 m squares
+    0.50 m apart whose outer edges are s apart, on its node or, a P-10 within PAIR_M on the road (the nearest), at
+    least P11_P10_GAP past it (moved off its node where they are closer), its unpainted band (the road's lines stop at
+    it) reaching to the zebra; one node of both (crossing:markings=zebra;dots) the
+    two joined on one side (rys. 4.2.2.3 as Dz.U. 2026 poz. 132 has it: the zebra's stripes are P-11's inner line, its
+    one row of squares s from their far edge, 0.5 m into the zebra), together on the node."""
+    side = M16_SIDE
+    if what == M15:
+        return [(0.0, long_, True)], []
+    if what == M15 | M16:
+        total = long_ + s - side
+        edge = -total / 2 + long_                       # (the zebra's edge on the cycle crossing's side)
+        return [(edge - long_ / 2, long_, True), ((edge + total / 2) / 2, total / 2 - edge, False)], \
+            [total / 2 - side / 2]
+    if not what & M16:
+        return [], []
+    near = [float((e - c) @ u) for _, _, w, _, f, _, e, _ in kept if f == fid and w == M15]
+    near = [g for g in near if abs(g) < PAIR_M]
+    at, lo, hi = 0.0, -s / 2, s / 2
+    if near:
+        g = min(near, key=abs)
+        sign = 1.0 if g >= 0 else -1.0
+        edge = abs(g) - long_ / 2                       # (the zebra's near edge, toward it)
+        at = min(0.0, edge - P11_P10_GAP - s / 2)
+        lo, hi = at - s / 2, at + s / 2
+        hi = max(hi, edge)                              # (the road's lines not in between: 4.2.2's 2.0 m)
+        lo, hi = sorted((sign * lo, sign * hi))
+        at *= sign
+    return [((lo + hi) / 2, hi - lo, False)], [at - (s - side) / 2, at + (s - side) / 2]

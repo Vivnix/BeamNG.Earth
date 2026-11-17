@@ -1005,13 +1005,14 @@ def tree_line_m(lat):
     return max(0.0, 3600.0 - 110.0 * max(0.0, abs(float(lat)) - 32.0))
 
 
-def landmark_spec(ring, name):
-    """The Spec of landmark `name` (landmarks.WAYS) on its footprint ring: drawn by landmarks.build, no walls."""
+def landmark_spec(ring, name, holes=None):
+    """The Spec of landmark `name` (landmarks.WAYS) on its footprint ring (its courtyards: holes, the map's inner rings,
+    as tile_buildings gives them; the Palace of Culture's left open): drawn by landmarks.build, no walls."""
     h = landmarks.height(name)
     return Spec(ring=np.asarray(ring, np.float64), floors=1, floor_h=h, height=h, roof="flat", roof_mat=ROOF_FLAT,
                 facade=name, band=0, shop=False, plain=True, min_h=0.0, wall=None, door=None, windows=None, front=None,
                 steeple=False, stoop=False, sign=None, porch=False, cls=landmarks.LANDMARK, seed=0.5, deck=False,
-                pitch=0.0, portal=False)
+                pitch=0.0, portal=False, holes=holes or None)
 
 
 LANDMARK_MATERIALS = {"iron": LANDMARK_IRON, "stone": LANDMARK_STONE, "floodlit": LANDMARK_FLOODLIT}
@@ -1037,7 +1038,7 @@ def plan(ring, attrs, neighbours=0, lat=None, lon=None, look=None, town=False, d
     sharing a wall with it. Height and roof are predicted when not given. west_town: a small town of the
     arid West (district_town): single-storey main streets and ranch houses."""
     if attrs.get("landmark"):           # (landmarks.py: its own model, no prediction)
-        return landmark_spec(ring, attrs["landmark"])
+        return landmark_spec(ring, attrs["landmark"], attrs.get("_holes"))
     area = _area2(ring) / 2
     c = ring.mean(0)
     # (its random choices: keyed on the map feature's id, the same from every anchor and tile; a ring without one
